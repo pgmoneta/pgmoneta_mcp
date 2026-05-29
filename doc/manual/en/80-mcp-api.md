@@ -781,6 +781,35 @@ Numeric enum values are translated to descriptive strings:
 - `2` → `"Allocation error"`
 - And many more (see `constant.rs` for full list)
 
+**walinfo**
+
+**Description**: Inspects PostgreSQL Write-Ahead Log (WAL) activity stored by pgmoneta.
+
+**Parameters**:
+- `username` (string, required): pgmoneta admin username
+- `server` (string, optional): Server name as configured in pgmoneta. Required when pgmoneta manages several servers.
+- `mode` (string, optional): `user` for readable WAL output (default), or `developer` for raw JSON
+- `time` (string, optional): Clock time on the current UTC date, or an RFC 3339 timestamp with an offset
+- `window_minutes` (integer, optional): Minutes on either side of `time`, from `0` through `720` (default `5`)
+
+`walinfo` authenticates to pgmoneta and requests recent archived WAL over the
+management interface. See [WAL information](37-walinfo.md) for storage
+requirements on older servers and scan limits.
+
+**Example**:
+```json
+{
+  "tool": "walinfo",
+  "arguments": {
+    "username": "admin",
+    "server": "primary",
+    "mode": "developer",
+    "time": "16:02",
+    "window_minutes": 10
+  }
+}
+```
+
 **Error Handling**
 
 The MCP server uses the `McpError` type from rmcp for standardized error responses:
