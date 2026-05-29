@@ -334,6 +334,15 @@ async fn wait_for_pgmoneta(container: Option<&ContainerAsync<GenericImage>>) {
 }
 
 pub fn init_config_for_pgmoneta(host: &str, port: i32, metrics: i32) {
+    init_config_with_wal_directory(host, port, metrics, None);
+}
+
+pub fn init_config_with_wal_directory(
+    host: &str,
+    port: i32,
+    metrics: i32,
+    base_dir: Option<String>,
+) {
     let host = host.to_string();
     INIT_CONFIG.call_once(|| {
         let force_plain = std::env::var("PGMONETA_MCP_FORCE_PLAIN")
@@ -380,6 +389,7 @@ pub fn init_config_for_pgmoneta(host: &str, port: i32, metrics: i32) {
             pgmoneta: PgmonetaConfiguration {
                 host,
                 port,
+                base_dir,
                 metrics,
                 compression,
                 encryption,

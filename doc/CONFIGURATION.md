@@ -37,6 +37,7 @@ allowed, do not expose the MCP port to untrusted networks.
 | :------- | :------ | :--- | :------- | :---------- |
 | host | | String | Yes | The address of pgmoneta instance |
 | port | | Int | Yes | The port of pgmoneta instance |
+| base_dir | | String | No | Shared pgmoneta data directory. Set this to enable local WAL inspection. |
 | metrics | 5001 | Int | No | The port of the pgmoneta Prometheus metrics endpoint |
 
 ## [llm]
