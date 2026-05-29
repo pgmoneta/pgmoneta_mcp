@@ -66,11 +66,12 @@ sed -i "s|PG_REPL_USER_PASSWORD|$PG_REPL_USER_PASSWORD|g" /tmp/setup.sql
 
 
 su - postgres -c "${PGROOT:?}/bin/pg_ctl -D /pgdata/ -w start"
-su - postgres -c "${PGROOT:?}/bin/psql -h /tmp -q -f /tmp/setup.sql postgres"
+su - postgres -c "${PGROOT:?}/bin/psql -h /tmp -q -v ON_ERROR_STOP=1 -f /tmp/setup.sql postgres" || exit 1
 if [ "${TEST_PG_VERSION:?}" -lt 17 ]; then
     sed -i "s|PG_REPL_USER_NAME|$PG_REPL_USER_NAME|g" /tmp/pgmoneta_ext.sql
     su - postgres -c "${PGROOT:?}/bin/psql -h /tmp -q -v ON_ERROR_STOP=1 -f /tmp/pgmoneta_ext.sql postgres" || exit 1
 fi
-su - postgres -c "${PGROOT:?}/bin/pg_ctl -D /pgdata/ stop"
+su - postgres -c "${PGROOT:?}/bin/pg_ctl -D /pgdata/ stop" || exit 1
 
+touch /tmp/pgmoneta-postgresql-ready || exit 1
 exec su - postgres -c "${PGROOT:?}/bin/postgres -D /pgdata/"

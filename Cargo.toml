@@ -39,7 +39,7 @@ rmcp = { version = "3.9.0", features = [
 anyhow = "1.0.104"
 serde_json = "1.0.154"
 tracing = "0.1.44"
-tokio-util = "0.7.20"
+tokio-util = { version = "0.7.20", features = ["io-util"] }
 tracing-subscriber = { version = "0.3.23", features = [
     "env-filter",
     "std",
@@ -77,6 +77,7 @@ treelog = { version = "0.0.6", features = ["arbitrary-json"] }
 rustyline = "18.0.1"
 markdown = "1.0.0"
 syntect = { version = "5.3.0", features = ["html"] }
+tempfile = "3.27.0"
 [target.'cfg(windows)'.dependencies]
 winlog2 = "0.3.2"
 log = "0.4.35"
@@ -84,7 +85,6 @@ log = "0.4.35"
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }
 serial_test = "3.5.0"
-tempfile = "3.27.0"
 testcontainers = "0.28.0"
 
 [[test]]
