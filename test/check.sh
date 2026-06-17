@@ -964,6 +964,7 @@ case "$SUBCOMMAND" in
         trap ci_shutdown EXIT
         export PGMONETA_MCP_USE_TESTCONTAINERS=false
         ci_setup
+        cargo test --locked --test status_test get_progress_test -- --ignored --exact
         run_info_test_matrix
 
         echo "Skipping default cargo test suite in ci mode; unit tests are handled in dedicated CI jobs."

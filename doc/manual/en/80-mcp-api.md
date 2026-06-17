@@ -121,7 +121,7 @@ that change something, and warn before running the latter:
 
 | Group | Tools |
 | :---- | :---- |
-| Read-only | `get_info`, `list_backups`, `status`, `ping`, `conf_ls`, `conf_get`, `get_metrics`, `metric`, `job`, `job_status`, `job_list_all`, `job_list_server`, `job_list_status` |
+| Read-only | `get_info`, `list_backups`, `status`, `ping`, `progress`, `conf_ls`, `conf_get`, `get_metrics`, `metric`, `job`, `job_status`, `job_list_all`, `job_list_server`, `job_list_status` |
 | Changes something, nothing is lost | `backup`, `archive`, `verify`, `retain`, `set_mode`, `conf_reload` |
 | Destructive | `delete`, `expunge`, `restore`, `shutdown`, `clear`, `conf_set`, `annotate_backup`, `compress`, `decompress`, `encrypt`, `decrypt`, `job_remove` |
 
@@ -665,6 +665,21 @@ pgmoneta_retention_server{server="standby"} 14
     "in_details": false
   }
 }
+```
+
+**progress**
+
+Read the server's progress snapshot using the pgmoneta progress command.
+Set `progress = on` in pgmoneta's configuration to enable tracking.
+The snapshot is server-wide. Use `job_status` to query progress for a
+specific async operation.
+
+- `username` (string, required) is the pgmoneta admin username.
+- `server` (string, required) is the configured server name.
+- `command` (string enum, required) accepts `backup`.
+
+```json
+{"tool":"progress","arguments":{"username":"admin","server":"primary","command":"backup"}}
 ```
 
 **Data Translation**

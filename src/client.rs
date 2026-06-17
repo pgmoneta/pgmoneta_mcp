@@ -26,6 +26,7 @@ mod job;
 mod metrics;
 mod mode;
 mod ping;
+mod progress;
 mod restore;
 mod retention;
 mod shutdown;
