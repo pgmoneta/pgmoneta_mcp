@@ -26,6 +26,7 @@ pub mod job;
 pub mod metrics;
 pub mod mode;
 pub mod ping;
+pub mod progress;
 pub mod restore;
 pub mod retention;
 pub mod shutdown;
@@ -121,6 +122,7 @@ impl PgmonetaHandler {
             .with_async_tool::<verify::VerifyBackupTool>()
             .with_async_tool::<delete::DeleteTool>()
             .with_async_tool::<status::StatusTool>()
+            .with_async_tool::<progress::ProgressTool>()
     }
 }
 
@@ -513,6 +515,7 @@ mod tests {
             "list_backups",
             "status",
             "ping",
+            "progress",
             "conf_ls",
             "conf_get",
             "get_metrics",

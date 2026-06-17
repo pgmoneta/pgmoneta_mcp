@@ -96,6 +96,8 @@ impl Command {
     pub const CONF_SET: u32 = 23;
     /// Command to switch server online/offline mode.
     pub const MODE: u32 = 24;
+    /// Command to get a server's progress snapshot.
+    pub const PROGRESS: u32 = 25;
     /// Command to query, list, and remove async jobs.
     pub const JOB: u32 = 26;
 
@@ -132,6 +134,7 @@ impl Command {
             Self::CONF_GET => Ok("conf get"),
             Self::CONF_SET => Ok("conf set"),
             Self::MODE => Ok("mode"),
+            Self::PROGRESS => Ok("progress"),
             Self::JOB => Ok("job"),
             default => Err(anyhow!("Unrecognized command enum: {default}")),
         }
@@ -423,6 +426,11 @@ impl ManagementError {
     pub const MANAGEMENT_ERROR_MODE_ERROR: u32 = 2804;
     pub const MANAGEMENT_ERROR_MODE_UNKNOWN_ACTION: u32 = 2805;
 
+    pub const MANAGEMENT_ERROR_PROGRESS_NOSERVER: u32 = 3000;
+    pub const MANAGEMENT_ERROR_PROGRESS_NOFORK: u32 = 3001;
+    pub const MANAGEMENT_ERROR_PROGRESS_NETWORK: u32 = 3002;
+    pub const MANAGEMENT_ERROR_PROGRESS_ERROR: u32 = 3003;
+
     pub const MANAGEMENT_ERROR_JOB_NOSERVER: u32 = 3200;
     pub const MANAGEMENT_ERROR_JOB_NOT_FOUND: u32 = 3201;
     pub const MANAGEMENT_ERROR_JOB_ACTIVE: u32 = 3202;
@@ -636,6 +644,11 @@ impl ManagementError {
             Self::MANAGEMENT_ERROR_MODE_NETWORK => "Mode: network error",
             Self::MANAGEMENT_ERROR_MODE_ERROR => "Mode: error",
             Self::MANAGEMENT_ERROR_MODE_UNKNOWN_ACTION => "Mode: unknown action",
+
+            Self::MANAGEMENT_ERROR_PROGRESS_NOSERVER => "Progress: server not found",
+            Self::MANAGEMENT_ERROR_PROGRESS_NOFORK => "Progress: no fork",
+            Self::MANAGEMENT_ERROR_PROGRESS_NETWORK => "Progress: network error",
+            Self::MANAGEMENT_ERROR_PROGRESS_ERROR => "Progress: error",
 
             Self::MANAGEMENT_ERROR_JOB_NOSERVER => "Job: server not found",
             Self::MANAGEMENT_ERROR_JOB_NOT_FOUND => "Job: job not found",

@@ -14,6 +14,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 use pgmoneta_mcp::handler::PgmonetaHandler;
+use pgmoneta_mcp::handler::progress::{ProgressCommand, ProgressRequest, ProgressTool};
 use pgmoneta_mcp::handler::status::{StatusRequest, StatusTool};
 use rmcp::handler::server::router::tool::AsyncTool;
 use serde_json::Value;
@@ -80,4 +81,40 @@ async fn get_status_details_test() {
 
     let json: Value = serde_json::from_str(&response).expect("response should be valid json");
     assert_command_and_status(&response, &json, "status details");
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires pgmoneta stack (see test/check.sh)"]
+async fn get_progress_test() {
+    let _container = common::init_config().await;
+    let handler = PgmonetaHandler::new();
+    let request = ProgressRequest {
+        username: "backup_user".to_string(),
+        server: "primary".to_string(),
+        command: ProgressCommand::Backup,
+    };
+    let response = ProgressTool::invoke(&handler, request)
+        .await
+        .expect("progress should succeed");
+    let json: Value = serde_json::from_str(&response).expect("response should be valid JSON");
+
+    assert_command_and_status(&response, &json, "progress");
+    assert_eq!(json["Response"]["Server"], "primary");
+    assert!(json["Response"]["ProgressState"].is_i64(), "{response}");
+    assert!(json["Response"]["Percentage"].is_i64(), "{response}");
+
+    let request = ProgressRequest {
+        username: "backup_user".to_string(),
+        server: "nonexistent".to_string(),
+        command: ProgressCommand::Backup,
+    };
+    let response = ProgressTool::invoke(&handler, request)
+        .await
+        .expect("pgmoneta should return a management error");
+    let json: Value = serde_json::from_str(&response).expect("response should be valid JSON");
+
+    assert_eq!(json["Header"]["Command"], "progress");
+    assert_eq!(json["Outcome"]["Status"], false);
+    assert_eq!(json["Outcome"]["Error"], "Progress: server not found");
 }
