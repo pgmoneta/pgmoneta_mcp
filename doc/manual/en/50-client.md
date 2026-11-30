@@ -225,6 +225,19 @@ History is stored in:
 The client keeps the latest 1000 history entries. Press Ctrl+C once to show
 `Press Ctrl+c again to quit`; press Ctrl+C again within 2 seconds to exit.
 
+## Colour
+
+The client uses colour for the logo, the connection marks, the ghost text and
+the formatted answers. Set `NO_COLOR` to any non-empty value
+([no-color.org](https://no-color.org)) to turn it off:
+
+``` sh
+NO_COLOR=1 pgmoneta-mcp-client
+```
+
+The text stays the same, without the colour and style codes. Links in answers
+are still terminal hyperlinks.
+
 ## VS Code
 
 If you use VS Code MCP integration, add pgmoneta_mcp as an MCP server entry.
