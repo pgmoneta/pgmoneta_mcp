@@ -39,11 +39,13 @@ use serde::Serialize;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
@@ -64,6 +66,10 @@ const CONFIRMATION_DECLINED_MESSAGE: &str = "Cancelled, nothing was run.";
 const LOGO_ART_COLOR: &str = "\x1b[38;5;202m";
 const ANSI_RESET: &str = "\x1b[0m";
 const GHOST_TEXT_COLOR: &str = "\x1b[38;2;120;120;120m";
+
+/// Whether the client may print colour and style codes. Set once in `main`
+/// from `NO_COLOR`; see [`color_from_no_color`].
+static USE_COLOR: OnceLock<bool> = OnceLock::new();
 const CLIENT_LOGO_ART: &[&str] = &[
     " ▄▄▀███▄▄▄▄",
     "███▄▀ █████▄",
@@ -215,6 +221,7 @@ type ClientEditor = Editor<ClientHelper, DefaultHistory>;
 struct ClientHelper {
     llm_names: Vec<String>,
     ghost: Arc<GhostState>,
+    color: bool,
 }
 
 /// Which of the ghost candidates is previewed. Shift+Tab advances `index`;
@@ -247,10 +254,11 @@ struct InterruptState {
 }
 
 impl ClientHelper {
-    fn new(llm_names: Vec<String>) -> Self {
+    fn new(llm_names: Vec<String>, color: bool) -> Self {
         Self {
             llm_names,
             ghost: Arc::new(GhostState::default()),
+            color,
         }
     }
 
@@ -465,6 +473,9 @@ impl Highlighter for ClientHelper {
     }
 
     fn highlight_hint<'h>(&self, hint: &'h str) -> Cow<'h, str> {
+        if !self.color {
+            return Cow::Borrowed(hint);
+        }
         Cow::Owned(format!("{GHOST_TEXT_COLOR}{hint}{ANSI_RESET}"))
     }
 
@@ -484,6 +495,7 @@ fn main() -> Result<()> {
     if args.init {
         return init::run_init();
     }
+    let _ = USE_COLOR.set(color_from_no_color(env::var_os("NO_COLOR").as_deref()));
     let should_clear_terminal = io::stdout().is_terminal();
     let mut stdout = io::stdout();
     clear_startup_terminal(&mut stdout, should_clear_terminal)
@@ -563,6 +575,16 @@ fn main() -> Result<()> {
     )
 }
 
+/// Colour is on unless `NO_COLOR` is set to something non-empty
+/// (<https://no-color.org>).
+fn color_from_no_color(no_color: Option<&OsStr>) -> bool {
+    no_color.is_none_or(OsStr::is_empty)
+}
+
+fn use_color() -> bool {
+    USE_COLOR.get().copied().unwrap_or(true)
+}
+
 fn clear_screen_and_scrollback(output: &mut impl io::Write, is_terminal: bool) -> io::Result<()> {
     if !is_terminal {
         return Ok(());
@@ -588,20 +610,24 @@ fn startup_banner(
     llm_endpoint: Option<&str>,
     model: Option<&str>,
     model_reachable: bool,
+    color: bool,
 ) -> String {
     let status_lines = [
         format!("{CLIENT_NAME} {version}"),
         String::new(),
-        format!("MCP: {client_url} {}", connection_marker(mcp_connected)),
+        format!(
+            "MCP: {client_url} {}",
+            connection_marker(mcp_connected, color)
+        ),
         format!(
             "LLM: {} {}",
             llm_endpoint.unwrap_or("none"),
-            connection_marker(model_reachable)
+            connection_marker(model_reachable, color)
         ),
         format!(
             "Model: {} {}",
             model_label(model),
-            connection_marker(model_reachable)
+            connection_marker(model_reachable, color)
         ),
         String::new(),
         "Help: /help".to_string(),
@@ -629,7 +655,14 @@ fn startup_banner(
                 .get(index)
                 .map(String::as_str)
                 .unwrap_or_default();
-            format_side_by_side_banner_line(logo_line, status_line, logo_width, gap_width, width)
+            format_side_by_side_banner_line(
+                logo_line,
+                status_line,
+                logo_width,
+                gap_width,
+                width,
+                color,
+            )
         })
         .collect::<Vec<_>>();
 
@@ -646,9 +679,10 @@ fn format_side_by_side_banner_line(
     logo_width: usize,
     gap_width: usize,
     width: usize,
+    color: bool,
 ) -> String {
     let logo_padding = logo_width.saturating_sub(visible_width(logo_line));
-    let colored_logo_line = colorize_logo_art_line(logo_line);
+    let colored_logo_line = colorize_logo_art_line(logo_line, color);
     let content = format!(
         "{colored_logo_line}{}{status_line}",
         " ".repeat(logo_padding + gap_width)
@@ -657,8 +691,8 @@ fn format_side_by_side_banner_line(
     format!("┃ {content}{} ┃", " ".repeat(padding))
 }
 
-fn colorize_logo_art_line(line: &str) -> String {
-    if line.trim().is_empty() {
+fn colorize_logo_art_line(line: &str, color: bool) -> String {
+    if !color || line.trim().is_empty() {
         return line.to_string();
     }
 
@@ -701,7 +735,7 @@ fn run_repl(
     mut active_model: Option<String>,
 ) -> Result<()> {
     let mut editor = ClientEditor::new().context("Failed to initialize line editor")?;
-    editor.set_helper(Some(ClientHelper::new(llm_names.to_vec())));
+    editor.set_helper(Some(ClientHelper::new(llm_names.to_vec(), use_color())));
     configure_key_bindings(&mut editor);
     initialize_history(&mut editor)?;
     let mut mode = ClientMode::User;
@@ -1012,7 +1046,10 @@ fn run_repl(
                             }
                             Ok(NaturalLanguagePlan::Text(text)) => {
                                 let output = ensure_user_mode_markdown_output(&text)?;
-                                println!("{}", markdown::render_markdown_for_console(&output));
+                                println!(
+                                    "{}",
+                                    markdown::render_markdown_for_console(&output, use_color())
+                                );
                             }
                             Err(error) => eprintln!("{}", format_runtime_error(&error)),
                         }
@@ -1140,11 +1177,12 @@ fn format_runtime_error(error: &anyhow::Error) -> String {
     format!("Error: {error}")
 }
 
-fn connection_marker(connected: bool) -> &'static str {
-    if connected {
-        "\u{1b}[32m✓\u{1b}[0m"
-    } else {
-        "\u{1b}[31m✗\u{1b}[0m"
+fn connection_marker(connected: bool, color: bool) -> &'static str {
+    match (connected, color) {
+        (true, true) => "\u{1b}[32m✓\u{1b}[0m",
+        (false, true) => "\u{1b}[31m✗\u{1b}[0m",
+        (true, false) => "✓",
+        (false, false) => "✗",
     }
 }
 
@@ -1609,7 +1647,10 @@ fn execute_tool_command(
                         base_output
                     };
                     let output = ensure_user_mode_markdown_output(&output)?;
-                    println!("{}", markdown::render_markdown_for_console(&output));
+                    println!(
+                        "{}",
+                        markdown::render_markdown_for_console(&output, use_color())
+                    );
                 }
                 ClientMode::Developer => {
                     if name == "metric" {
@@ -2129,7 +2170,8 @@ fn print_status_header(
             connected,
             active_llm_endpoint,
             active_model,
-            model_reachable
+            model_reachable,
+            use_color(),
         )
     );
 }
@@ -3074,6 +3116,7 @@ mod tests {
             Some("http://localhost:11434"),
             Some("qwen"),
             true,
+            true,
         );
 
         let plain_banner = strip_ansi_codes(&banner);
@@ -3097,8 +3140,8 @@ mod tests {
         assert!(banner_lines[5].contains('█'));
         assert!(banner_lines[6].contains('█'));
         assert!(banner_lines[7].contains('█'));
-        assert!(banner.contains(connection_marker(false)));
-        assert!(banner.contains(connection_marker(true)));
+        assert!(banner.contains(connection_marker(false, true)));
+        assert!(banner.contains(connection_marker(true, true)));
         assert!(banner.starts_with('┏'));
         assert!(banner.ends_with('┛'));
     }
@@ -3140,6 +3183,7 @@ mod tests {
             Some("http://localhost:8100/v1"),
             Some("gemma-4-E4B-it-GGUF"),
             true,
+            true,
         );
 
         let widths = banner.lines().map(strip_ansi_codes).collect::<Vec<_>>();
@@ -3152,8 +3196,64 @@ mod tests {
     }
 
     #[test]
+    fn test_no_color_turns_colour_off_only_when_set_and_non_empty() {
+        assert!(color_from_no_color(None));
+        assert!(color_from_no_color(Some(OsStr::new(""))));
+        assert!(!color_from_no_color(Some(OsStr::new("1"))));
+        assert!(!color_from_no_color(Some(OsStr::new("0"))));
+    }
+
+    #[test]
+    fn test_startup_banner_without_colour_has_the_same_text_and_no_escapes() {
+        let arguments = (
+            "0.3.0",
+            "http://localhost:8000/mcp",
+            false,
+            Some("http://localhost:11434"),
+            Some("qwen"),
+            true,
+        );
+        let colored = startup_banner(
+            arguments.0,
+            arguments.1,
+            arguments.2,
+            arguments.3,
+            arguments.4,
+            arguments.5,
+            true,
+        );
+        let plain = startup_banner(
+            arguments.0,
+            arguments.1,
+            arguments.2,
+            arguments.3,
+            arguments.4,
+            arguments.5,
+            false,
+        );
+
+        assert!(colored.contains('\u{1b}'));
+        assert!(!plain.contains('\u{1b}'));
+        assert_eq!(plain, strip_ansi_codes(&colored));
+        assert!(plain.contains("MCP: http://localhost:8000/mcp ✗"));
+        assert!(plain.contains("Model: qwen ✓"));
+    }
+
+    #[test]
+    fn test_ghost_hint_is_grey_only_with_colour() {
+        let colored = ClientHelper::new(vec![], true);
+        let plain = ClientHelper::new(vec![], false);
+
+        assert_eq!(
+            colored.highlight_hint("uit"),
+            format!("{GHOST_TEXT_COLOR}uit{ANSI_RESET}")
+        );
+        assert_eq!(plain.highlight_hint("uit"), "uit");
+    }
+
+    #[test]
     fn test_ghost_hint_completes_slash_commands() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3165,7 +3265,7 @@ mod tests {
 
     #[test]
     fn test_ghost_hint_completes_natural_language_forms() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3184,7 +3284,7 @@ mod tests {
 
     #[test]
     fn test_ghost_hint_cycles_and_resets_when_input_changes() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3199,7 +3299,7 @@ mod tests {
 
     #[test]
     fn test_natural_language_completion() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3251,7 +3351,7 @@ mod tests {
 
     #[test]
     fn test_slash_completion_expands_unique_match() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3264,7 +3364,7 @@ mod tests {
 
     #[test]
     fn test_slash_completion_lists_matching_commands() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3303,7 +3403,7 @@ mod tests {
 
     #[test]
     fn test_slash_completion_ignores_non_command_inputs() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3319,7 +3419,7 @@ mod tests {
 
     #[test]
     fn test_model_completion_lists_matching_models() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 
@@ -3337,7 +3437,7 @@ mod tests {
 
     #[test]
     fn test_model_completion_lists_all_models_after_space() {
-        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()]);
+        let helper = ClientHelper::new(vec!["gemma".to_string(), "qwen".to_string()], true);
         let history = DefaultHistory::new();
         let context = ReadlineContext::new(&history);
 

@@ -49,18 +49,52 @@ fn syntax_highlight_assets() -> &'static SyntaxHighlightAssets {
     })
 }
 
-pub fn render_markdown_for_console(text: &str) -> String {
+/// Renders Markdown for the terminal. Without `color` (`NO_COLOR` is set) the
+/// text is the same, but without colour and style codes; a link stays a
+/// terminal hyperlink, since that is not a colour.
+pub fn render_markdown_for_console(text: &str, color: bool) -> String {
     if text.is_empty() {
         return String::new();
     }
 
-    match to_mdast(text, &ParseOptions::gfm()) {
+    let rendered = match to_mdast(text, &ParseOptions::gfm()) {
         Ok(mut tree) => {
             resolve_reference_links(&mut tree);
             render_markdown_node(&tree)
         }
         Err(_) => text.to_string(),
+    };
+
+    if color {
+        rendered
+    } else {
+        strip_style_codes(&rendered)
     }
+}
+
+/// Removes the SGR sequences (`ESC [ ... m`) that set colour and style, and
+/// nothing else.
+fn strip_style_codes(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(start) = rest.find("\x1b[") {
+        let parameters = &rest[start + 2..];
+        let length = parameters
+            .find(|ch: char| !(ch.is_ascii_digit() || ch == ';'))
+            .unwrap_or(parameters.len());
+
+        output.push_str(&rest[..start]);
+        if parameters[length..].starts_with('m') {
+            rest = &parameters[length + 1..];
+        } else {
+            output.push_str("\x1b[");
+            rest = parameters;
+        }
+    }
+
+    output.push_str(rest);
+    output
 }
 
 fn render_markdown_node(node: &Node) -> String {
@@ -504,9 +538,49 @@ fn replace_reference_nodes(node: &mut Node, definitions: &BTreeMap<String, Strin
 mod tests {
     use super::*;
 
+    fn render_colored(text: &str) -> String {
+        render_markdown_for_console(text, true)
+    }
+
+    const SAMPLE: &str = "# Title\n\n**bold**, *italic*, ~~gone~~ and `code`\n\n\
+        | Name | Value |\n| --- | --- |\n| foo | bar |\n\n\
+        [pgmoneta](https://pgmoneta.github.io/)\n\n```rust\nfn main() {}\n```";
+
+    #[test]
+    fn without_colour_the_text_is_the_same_without_style_codes() {
+        let colored = render_markdown_for_console(SAMPLE, true);
+        let plain = render_markdown_for_console(SAMPLE, false);
+
+        assert!(colored.contains("\x1b[1m"));
+        assert!(colored.contains("\x1b[38;"));
+        assert!(!plain.contains("\x1b["));
+        assert_eq!(plain, strip_style_codes(&colored));
+        assert!(plain.contains("bold, italic, gone and code"));
+        assert!(plain.contains("│ foo  │ bar   │"));
+        assert!(plain.contains("fn main() {}"));
+    }
+
+    #[test]
+    fn without_colour_a_link_is_still_a_hyperlink() {
+        let plain = render_markdown_for_console("[pgmoneta](https://pgmoneta.github.io/)", false);
+
+        assert_eq!(
+            plain,
+            "\x1b]8;;https://pgmoneta.github.io/\x1b\\pgmoneta\x1b]8;;\x1b\\"
+        );
+    }
+
+    #[test]
+    fn strip_style_codes_leaves_other_escapes_alone() {
+        assert_eq!(strip_style_codes("\x1b[1;31mred\x1b[0m"), "red");
+        assert_eq!(strip_style_codes("a\x1b[2Jb"), "a\x1b[2Jb");
+        assert_eq!(strip_style_codes("end \x1b["), "end \x1b[");
+        assert_eq!(strip_style_codes("no escapes"), "no escapes");
+    }
+
     #[test]
     fn renders_markdown_emphasis() {
-        let rendered = render_markdown_for_console("**bold** and *italic* and ~~deleted~~");
+        let rendered = render_colored("**bold** and *italic* and ~~deleted~~");
 
         assert!(rendered.contains("\x1b[1mbold\x1b[22m"));
         assert!(rendered.contains("\x1b[3mitalic\x1b[23m"));
@@ -515,7 +589,7 @@ mod tests {
 
     #[test]
     fn renders_markdown_blocks_with_spacing() {
-        let rendered = render_markdown_for_console("# Title\n\nParagraph\n\n- one\n- two");
+        let rendered = render_colored("# Title\n\nParagraph\n\n- one\n- two");
 
         assert!(rendered.contains("Title"));
         assert!(rendered.contains("Paragraph"));
@@ -525,7 +599,7 @@ mod tests {
 
     #[test]
     fn renders_task_lists() {
-        let rendered = render_markdown_for_console("- [x] Done\n- [ ] Pending");
+        let rendered = render_colored("- [x] Done\n- [ ] Pending");
 
         assert!(rendered.contains("- [x] Done"));
         assert!(rendered.contains("- [ ] Pending"));
@@ -533,7 +607,7 @@ mod tests {
 
     #[test]
     fn renders_code_blocks() {
-        let rendered = render_markdown_for_console("```rust\nfn main() {}\n```");
+        let rendered = render_colored("```rust\nfn main() {}\n```");
 
         assert!(rendered.contains("fn"));
         assert!(rendered.contains("main"));
@@ -543,8 +617,7 @@ mod tests {
     }
     #[test]
     fn renders_tables() {
-        let rendered =
-            render_markdown_for_console("| Name | Value |\n| --- | --- |\n| foo | bar |");
+        let rendered = render_colored("| Name | Value |\n| --- | --- |\n| foo | bar |");
 
         assert!(rendered.contains("Name"));
         assert!(rendered.contains("Value"));
@@ -556,7 +629,7 @@ mod tests {
 
     #[test]
     fn renders_links() {
-        let rendered = render_markdown_for_console("[pgmoneta](https://pgmoneta.github.io/)");
+        let rendered = render_colored("[pgmoneta](https://pgmoneta.github.io/)");
 
         assert!(rendered.contains("pgmoneta"));
         assert!(rendered.contains("https://pgmoneta.github.io/"));
@@ -564,12 +637,11 @@ mod tests {
 
     #[test]
     fn empty_input_is_unchanged() {
-        assert_eq!(render_markdown_for_console(""), "");
+        assert_eq!(render_colored(""), "");
     }
     #[test]
     fn removes_markdown_delimiters_from_terminal_output() {
-        let rendered =
-            render_markdown_for_console("# Title\n\nThis is **bold**, *italic*, and `code`.");
+        let rendered = render_colored("# Title\n\nThis is **bold**, *italic*, and `code`.");
 
         assert!(rendered.contains("Title"));
         assert!(rendered.contains("bold"));
@@ -583,7 +655,7 @@ mod tests {
 
     #[test]
     fn renders_ordered_lists() {
-        let rendered = render_markdown_for_console("1. First\n2. Second\n3. Third");
+        let rendered = render_colored("1. First\n2. Second\n3. Third");
 
         assert!(rendered.contains("1. First"));
         assert!(rendered.contains("2. Second"));
@@ -592,32 +664,28 @@ mod tests {
 
     #[test]
     fn renders_blockquotes() {
-        let rendered = render_markdown_for_console("> Important information");
+        let rendered = render_colored("> Important information");
 
         assert!(rendered.contains("│ Important information"));
     }
 
     #[test]
     fn preserves_visual_spacing_between_blocks() {
-        let rendered = render_markdown_for_console(
-            "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.",
-        );
+        let rendered = render_colored("First paragraph.\n\nSecond paragraph.\n\nThird paragraph.");
 
         assert!(rendered.contains("First paragraph.\n\nSecond paragraph."));
         assert!(rendered.contains("Second paragraph.\n\nThird paragraph."));
     }
     #[test]
     fn resolves_reference_links() {
-        let rendered =
-            render_markdown_for_console("[pgmoneta][project]\n\n[project]: https://pgmoneta.org/");
+        let rendered = render_colored("[pgmoneta][project]\n\n[project]: https://pgmoneta.org/");
 
         assert!(rendered.contains("pgmoneta"));
         assert!(rendered.contains("https://pgmoneta.org/"));
     }
     #[test]
     fn renders_syntax_highlighted_code_blocks() {
-        let rendered =
-            render_markdown_for_console("```rust\nfn main() {\n    println!(\"Hello\");\n}\n```");
+        let rendered = render_colored("```rust\nfn main() {\n    println!(\"Hello\");\n}\n```");
 
         assert!(rendered.contains("fn"));
         assert!(rendered.contains("main"));
@@ -626,7 +694,7 @@ mod tests {
     }
     #[test]
     fn renders_unknown_language_code_blocks() {
-        let rendered = render_markdown_for_console("```unknownlang\nhello world\n```");
+        let rendered = render_colored("```unknownlang\nhello world\n```");
 
         assert!(rendered.contains("hello world"));
         assert!(rendered.contains("```unknownlang"));
