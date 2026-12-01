@@ -15,10 +15,11 @@
 
 mod init;
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use pgmoneta_mcp::configuration;
 use pgmoneta_mcp::handler::PgmonetaHandler;
 use pgmoneta_mcp::logging::Logger;
+use pgmoneta_mcp::shell_completions;
 use pgmoneta_mcp::telemetry;
 use pgmoneta_mcp::utils::Utility;
 use rmcp::transport::streamable_http_server::{
@@ -57,11 +58,27 @@ struct Args {
     /// Interactively create ~/.pgmoneta-mcp/pgmoneta-mcp.conf and exit.
     #[arg(short = 'i', long)]
     init: bool,
+
+    /// Print the shell completion script for SHELL (bash, zsh, fish or
+    /// powershell), or for the shell in $SHELL without one, and exit.
+    #[arg(
+        short = 's',
+        long = "shell-completions",
+        value_name = "SHELL",
+        num_args = 0..=1,
+        default_missing_value = "",
+        exclusive = true
+    )]
+    shell_completions: Option<String>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+
+    if let Some(shell) = &args.shell_completions {
+        return shell_completions::print(Args::command(), "pgmoneta-mcp-server", shell);
+    }
 
     if args.init {
         return init::run_init();
