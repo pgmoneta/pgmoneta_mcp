@@ -203,7 +203,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "6.20 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 0
+                "WAL": "0 B"
             },
             {
                 "Backup": 20260726004442,
@@ -218,7 +218,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "6.20 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },
             {
                 "Backup": 20260726005422,
@@ -233,7 +233,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "6.20 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },
             {
                 "Backup": 20260726010308,
@@ -248,7 +248,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "6.20 MB",                                   
                 "Server": "primary",                                        
                 "Valid": 1,                                                 
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },                                                              
             {
                 "Backup": 20260726011419,                                               
@@ -263,7 +263,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "6.20 MB",                                   
                 "Server": "primary",                                        
                 "Valid": 1,                                                 
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },                                                              
             {
                 "Backup": 20260726011802,
@@ -278,7 +278,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "6.20 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },
             {
                 "Backup": 20260726012918,
@@ -293,7 +293,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "25.37 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },
             {
                 "Backup": 20260726012935,
@@ -308,7 +308,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "25.37 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },
             {
                 "Backup": 20260726023426,
@@ -323,7 +323,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "25.37 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             },
             {
                 "Backup": 20260726034915,
@@ -338,7 +338,7 @@ list_backups {"server":"primary","sort":"desc"}
                 "RestoreSize": "6.20 MB",
                 "Server": "primary",
                 "Valid": 1,
-                "WAL": 33554432
+                "WAL": "32.00 MB"
             }
         ],
         "MajorVersion": 18,

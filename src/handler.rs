@@ -158,6 +158,7 @@ impl PgmonetaHandler {
             "RestoreSize",
             "BiggestFileSize",
             "Delta",
+            "WAL",
             "TotalSpace",
             "FreeSpace",
             "UsedSpace",
@@ -372,6 +373,25 @@ mod tests {
         let parsed: Map<String, Value> = serde_json::from_str(&output).unwrap();
         assert_eq!(parsed.get("Outcome").unwrap(), "success");
         assert_eq!(parsed.get("BackupSize").unwrap(), "2.00 KB");
+    }
+
+    #[test]
+    fn test_translate_result_wal_size_in_backup_list() {
+        // list-backup sends WAL as a byte count, info sends it as a WAL file name.
+        let input = r#"{
+            "Outcome":"success",
+            "Response":{
+                "Backups":[{"WAL":33554432,"Delta":16777216}],
+                "WAL":"000000010000000300000050"
+            }
+        }"#;
+        let result = PgmonetaHandler::generate_call_tool_result_string(input);
+
+        assert!(result.is_ok());
+        let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(parsed["Response"]["Backups"][0]["WAL"], json!("32.00 MB"));
+        assert_eq!(parsed["Response"]["Backups"][0]["Delta"], json!("16.00 MB"));
+        assert_eq!(parsed["Response"]["WAL"], json!("000000010000000300000050"));
     }
 
     #[test]
