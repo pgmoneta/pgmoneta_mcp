@@ -716,12 +716,12 @@ run_cargo_tests() {
     case "$mode" in
         unit)
             nextest_profile="unit"
-            cargo_args=(--lib)
+            cargo_args=(--lib --bins)
             if [[ -n "$MODULE_FILTER" ]]; then
-                nextest_filter="kind(lib) & test($MODULE_FILTER)"
+                nextest_filter="(kind(lib) | kind(bin)) & test($MODULE_FILTER)"
                 cargo_harness_args+=("$MODULE_FILTER")
             else
-                nextest_filter="kind(lib)"
+                nextest_filter="kind(lib) | kind(bin)"
             fi
             ;;
         suite)
