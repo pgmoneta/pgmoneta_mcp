@@ -13,9 +13,11 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 use anyhow::{Result, anyhow};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use pgmoneta_mcp::configuration::{self, UserConf};
 use pgmoneta_mcp::security::SecurityUtil;
+use pgmoneta_mcp::shell_completions;
 use rpassword::prompt_password;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -65,8 +67,20 @@ struct Args {
     #[arg(short = 'F', long, value_enum, default_value_t = OutputFormat::Text)]
     format: OutputFormat,
 
+    /// Print the shell completion script for SHELL (bash, zsh, fish or
+    /// powershell), or for the shell in $SHELL without one, and exit.
+    #[arg(
+        short = 's',
+        long = "shell-completions",
+        value_name = "SHELL",
+        num_args = 0..=1,
+        default_missing_value = "",
+        exclusive = true
+    )]
+    shell_completions: Option<String>,
+
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -102,7 +116,20 @@ struct AdminResponse {
 fn main() -> Result<()> {
     let args = Args::parse();
 
-    match args.command {
+    if let Some(shell) = &args.shell_completions {
+        return shell_completions::print(Args::command(), "pgmoneta-mcp-admin", shell);
+    }
+
+    let Some(command) = args.command else {
+        Args::command()
+            .error(
+                ErrorKind::MissingSubcommand,
+                "'pgmoneta-mcp-admin' requires a subcommand but one was not provided",
+            )
+            .exit();
+    };
+
+    match command {
         Commands::User { action } => {
             let file = args
                 .file
@@ -369,6 +396,32 @@ mod tests {
         let mut path = std::env::temp_dir();
         path.push(name);
         path
+    }
+
+    #[test]
+    fn shell_completions_need_no_subcommand_and_stand_alone() {
+        let args = Args::try_parse_from(["pgmoneta-mcp-admin", "-s"]).unwrap();
+        assert_eq!(args.shell_completions.as_deref(), Some(""));
+        assert!(args.command.is_none());
+
+        let args = Args::try_parse_from(["pgmoneta-mcp-admin", "-s", "bash"]).unwrap();
+        assert_eq!(args.shell_completions.as_deref(), Some("bash"));
+        let args = Args::try_parse_from(["pgmoneta-mcp-admin", "--shell-completions=zsh"]).unwrap();
+        assert_eq!(args.shell_completions.as_deref(), Some("zsh"));
+
+        assert!(Args::try_parse_from(["pgmoneta-mcp-admin", "-s", "-f", "users.conf"]).is_err());
+    }
+
+    #[test]
+    fn shell_completions_cover_the_user_subcommands() {
+        let script = shell_completions::script(
+            Args::command(),
+            "pgmoneta-mcp-admin",
+            clap_complete::Shell::Bash,
+        );
+        for word in ["user", "add", "del", "edit", "ls", "--file", "--generate"] {
+            assert!(script.contains(word), "{word}");
+        }
     }
 
     fn ensure_master_key_exists() {

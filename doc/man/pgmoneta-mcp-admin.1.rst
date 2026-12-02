@@ -30,6 +30,9 @@ OPTIONS
 -P, --password PASSWORD
   The password for the user
 
+-s, --shell-completions [SHELL]
+  Print the shell completion script for SHELL (bash, zsh, fish or powershell), or for the shell in $SHELL without one, and exit
+
 -h, --help
   Print help
 
