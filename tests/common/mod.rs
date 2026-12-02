@@ -170,7 +170,6 @@ pub async fn init_config() -> TestEnv {
         .unwrap_or_else(|_| "pgmoneta-mcp-test-suite".to_string());
     let container = GenericImage::new(image_name.as_str(), "latest")
         .with_exposed_port(5002.tcp())
-        .with_mapped_port(5002, 5002.tcp())
         .with_env_var("PG_DATABASE", env_or_default("PG_DATABASE", "mydb"))
         .with_env_var(
             "PG_DATABASE_ENCODING",
