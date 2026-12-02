@@ -130,6 +130,10 @@ impl AsyncTool<PgmonetaHandler> for RestoreTool {
 }
 
 fn normalize_position(req: &RestoreRequest) -> String {
+    explicit_position(req).unwrap_or_else(|| "current".to_string())
+}
+
+pub(super) fn explicit_position(req: &RestoreRequest) -> Option<String> {
     let mut result = Vec::new();
     if let Some(current) = req.current
         && current
@@ -161,12 +165,7 @@ fn normalize_position(req: &RestoreRequest) -> String {
         }
     }
 
-    let position = result.join(",");
-    if position.is_empty() {
-        "current".to_string()
-    } else {
-        position
-    }
+    (!result.is_empty()).then(|| result.join(","))
 }
 
 #[cfg(test)]
