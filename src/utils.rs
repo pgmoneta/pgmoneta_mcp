@@ -43,23 +43,23 @@ impl Utility {
     /// # Returns
     /// A formatted string representing the size (e.g., "1.50 MB").
     pub fn format_file_size(size: u64) -> String {
-        const KB: u64 = 1024;
-        const MB: u64 = KB * 1024;
-        const GB: u64 = MB * 1024;
-
-        const TB: u64 = GB * 1024;
-
-        if size < KB {
-            format!("{size} B")
-        } else if size < MB {
-            format!("{:.2} KB", size as f64 / KB as f64)
-        } else if size < GB {
-            format!("{:.2} MB", size as f64 / MB as f64)
-        } else if size < TB {
-            format!("{:.2} GB", size as f64 / GB as f64)
-        } else {
-            format!("{:.2} TB", size as f64 / TB as f64)
+        if size < 1024 {
+            return format!("{size} B");
         }
+
+        let mut value = size as f64 / 1024.0;
+        for unit in ["KB", "MB", "GB"] {
+            if value >= 1024.0 {
+                value /= 1024.0;
+                continue;
+            }
+            let rounded = format!("{value:.2}");
+            if rounded != "1024.00" {
+                return format!("{rounded} {unit}");
+            }
+            value /= 1024.0;
+        }
+        format!("{value:.2} TB")
     }
 
     pub fn console_title(label: &str, detail: Option<&str>) -> String {
@@ -196,6 +196,31 @@ impl Default for SafeFileReader {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn test_format_file_size_rounding_boundaries() {
+        for (size, expected) in [
+            (0, "0 B"),
+            (1023, "1023 B"),
+            (1024, "1.00 KB"),
+            (1536, "1.50 KB"),
+            (1_048_570, "1023.99 KB"),
+            (1_048_571, "1.00 MB"),
+            (1_048_575, "1.00 MB"),
+            (1_048_576, "1.00 MB"),
+            (1_073_736_581, "1023.99 MB"),
+            (1_073_736_582, "1.00 GB"),
+            (1_073_741_823, "1.00 GB"),
+            (1_073_741_824, "1.00 GB"),
+            (1_099_506_259_066, "1023.99 GB"),
+            (1_099_506_259_067, "1.00 TB"),
+            (1_099_511_627_775, "1.00 TB"),
+            (1_099_511_627_776, "1.00 TB"),
+            (u64::MAX, "16777216.00 TB"),
+        ] {
+            assert_eq!(Utility::format_file_size(size), expected, "size={size}");
+        }
+    }
 
     #[test]
     fn test_read_file_valid() {
