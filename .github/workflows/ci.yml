@@ -52,7 +52,7 @@ jobs:
     - name: Install cargo-nextest
       uses: taiki-e/install-action@nextest
     - name: Run unit tests
-      run: cargo nextest run --profile unit -E 'kind(lib)'
+      run: cargo nextest run --profile unit -E 'kind(lib) | kind(bin)'
 
   lint:
     runs-on: ubuntu-latest
