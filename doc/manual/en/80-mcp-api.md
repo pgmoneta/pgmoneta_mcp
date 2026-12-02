@@ -121,9 +121,9 @@ that change something, and warn before running the latter:
 
 | Group | Tools |
 | :---- | :---- |
-| Read-only | `get_info`, `list_backups`, `status`, `ping`, `progress`, `conf_ls`, `conf_get`, `get_metrics`, `metric`, `job`, `job_status`, `job_list_all`, `job_list_server`, `job_list_status` |
+| Read-only | `get_info`, `list_backups`, `status`, `ping`, `progress`, `conf_ls`, `conf_get`, `get_metrics`, `metric`, `job`, `job_status`, `job_list_all`, `job_list_server`, `job_list_status`, `s3_ls` |
 | Changes something, nothing is lost | `backup`, `archive`, `verify`, `retain`, `set_mode`, `conf_reload` |
-| Destructive | `delete`, `expunge`, `restore`, `shutdown`, `clear`, `conf_set`, `annotate_backup`, `compress`, `decompress`, `encrypt`, `decrypt`, `job_remove` |
+| Destructive | `delete`, `expunge`, `restore`, `shutdown`, `clear`, `conf_set`, `annotate_backup`, `compress`, `decompress`, `encrypt`, `decrypt`, `job_remove`, `s3_restore`, `s3_delete` |
 
 `retain`, `expunge`, `set_mode`, `conf_set` and `conf_reload` also set
 `idempotentHint`, since running them again with the same arguments changes
@@ -682,6 +682,61 @@ specific async operation.
 {"tool":"progress","arguments":{"username":"admin","server":"primary","command":"backup"}}
 ```
 
+**s3_ls**
+
+**Description**: Lists remote S3 objects for a server, with an optional prefix filter.
+
+**Parameters**:
+- `username` (string, required): pgmoneta admin username
+- `server` (string, required): Server name as configured in pgmoneta
+- `prefix` (string, optional): S3 key prefix relative to the server’s backup directory (`<server>/backup/`).
+
+**Example**:
+```json
+{
+  "tool": "s3_ls",
+  "arguments": {
+    "username": "admin",
+    "server": "primary",
+    "prefix": "20261114000000/"
+  }
+}
+```
+
+**s3_restore**
+
+**Description**: Restores a backup from S3 storage to a specified directory. With no recovery options, MCP omits `Position`, matching `pgmoneta-cli s3 restore`.
+
+**Parameters**:
+- `username` (string, required): pgmoneta admin username
+- `server` (string, required): Server name as configured in pgmoneta
+- `prefix` (string, required): Exact backup label without slashes or dots
+- `directory` (string, required): Target directory for restore
+- `current` (boolean, optional): Restore to the first stable checkpoint
+- `name` (string, optional): Restore to the specified label
+- `xid` (string, optional): Restore to the specified transaction ID
+- `time` (string, optional): Restore to the specified timestamp
+- `lsn` (string, optional): Restore to the specified LSN
+- `inclusive` (string, optional): Restore inclusively of the specified information
+- `timeline` (string, optional): Restore to the specified timeline
+- `action` (string, optional): Action to perform after restore (`pause`, `shutdown`)
+- `primary` (boolean, optional): Indicates cluster setup as primary
+- `replica` (boolean, optional): Indicates cluster setup as replica
+
+**Example**:
+```json
+{
+  "tool": "s3_restore",
+  "arguments": {
+    "username": "admin",
+    "server": "primary",
+    "prefix": "20261114000000",
+    "directory": "/tmp/restore",
+    "current": true
+  }
+}
+```
+
 **Data Translation**
 
 The MCP server automatically translates raw pgmoneta responses into human-readable formats:
@@ -906,3 +961,13 @@ DEBUG Translated backup size: 1234567890 -> "1.2 GB"
 - [rmcp Documentation](https://docs.rs/rmcp/latest/rmcp/)
 - [SCRAM-SHA-256 RFC](https://datatracker.ietf.org/doc/html/rfc7677)
 - [pgmoneta Documentation](https://pgmoneta.github.io/)
+
+## S3 backup deletion
+
+The `s3_delete` tool deletes a remote backup using the server's dedicated S3
+command. Supply the admin `username`, `server` and nonempty `prefix` containing the exact backup label, without slashes or dots. The server rejects deletion if the backup is missing, has dependent backups, or the local catalog cannot be read to verify the incremental chain.
+This is a destructive operation.
+
+```json
+{"tool":"s3_delete","arguments":{"username":"admin","server":"primary","prefix":"20261201000000"}}
+```

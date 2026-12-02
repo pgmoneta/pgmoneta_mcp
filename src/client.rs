@@ -29,6 +29,7 @@ mod ping;
 mod progress;
 mod restore;
 mod retention;
+mod s3;
 mod shutdown;
 mod status;
 mod verify;
