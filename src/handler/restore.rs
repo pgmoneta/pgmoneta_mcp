@@ -129,7 +129,7 @@ impl AsyncTool<PgmonetaHandler> for RestoreTool {
     }
 }
 
-fn normalize_position(req: &RestoreRequest) -> String {
+pub(super) fn normalize_position(req: &RestoreRequest) -> String {
     let mut result = Vec::new();
     if let Some(current) = req.current
         && current
