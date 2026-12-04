@@ -76,6 +76,7 @@ pub fn get_users_mut(conf: &mut UserConf) -> Option<&mut HashMap<String, String>
 /// aggregates the `[pgmoneta_mcp]` and `[pgmoneta]` sections from the
 /// configuration file, along with the parsed admin users.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Configuration {
     /// The overall properties of the MCP server.
     #[serde(alias = "pgmoneta-mcp")]
@@ -93,6 +94,7 @@ pub struct Configuration {
 ///
 /// This corresponds to the `[pgmoneta]` section in the configuration file.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PgmonetaConfiguration {
     /// The address of the pgmoneta instance (Required).
     pub host: String,
@@ -118,6 +120,7 @@ pub struct PgmonetaConfiguration {
 /// This corresponds to the `[pgmoneta_mcp]` section in the configuration file,
 /// where you configure the overall properties of the MCP server.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PgmonetaMcpConfiguration {
     /// The port the MCP server starts on. Default: 8000.
     #[serde(default = "default_port")]
@@ -156,6 +159,7 @@ pub struct PgmonetaMcpConfiguration {
 /// This corresponds to the optional `[llm]` section in the configuration file,
 /// where you configure the connection to a local LLM inference server.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct LlmConfiguration {
     /// The endpoint URL for the LLM server. Required when `[llm]` is present.
     pub endpoint: String,
@@ -368,7 +372,40 @@ pub fn default_llm_max_tool_rounds() -> usize {
     10
 }
 
+fn validate_port(section: &str, key: &str, value: i32) -> anyhow::Result<()> {
+    if !(1..=65535).contains(&value) {
+        bail!(
+            "Invalid [{}].{} = {}: must be between 1 and 65535",
+            section,
+            key,
+            value
+        );
+    }
+    Ok(())
+}
+
 fn normalize_configuration(mut conf: Configuration) -> anyhow::Result<Configuration> {
+    validate_port("pgmoneta_mcp", "port", conf.pgmoneta_mcp.port)?;
+    validate_port("pgmoneta", "port", conf.pgmoneta.port)?;
+    validate_port("pgmoneta", "metrics", conf.pgmoneta.metrics)?;
+
+    let level = conf.pgmoneta_mcp.log_level.trim().to_lowercase();
+    let valid_levels = [
+        LogLevel::TRACE,
+        LogLevel::DEBUG,
+        LogLevel::INFO,
+        LogLevel::WARN,
+        LogLevel::ERROR,
+    ];
+    if !valid_levels.contains(&level.as_str()) {
+        bail!(
+            "Invalid [pgmoneta_mcp].log_level = '{}': expected one of {}",
+            conf.pgmoneta_mcp.log_level,
+            valid_levels.join(", ")
+        );
+    }
+    conf.pgmoneta_mcp.log_level = level;
+
     if let Some(llm) = conf.llm.as_mut() {
         normalize_llm_configuration(llm)?;
     }
@@ -646,6 +683,100 @@ mod tests {
         .unwrap();
 
         assert_eq!(conf.pgmoneta.metrics, 7001);
+    }
+
+    fn load_main_config(content: &str) -> anyhow::Result<Configuration> {
+        let mut config_file = tempfile::NamedTempFile::new().unwrap();
+        let mut user_file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(config_file, "{content}").unwrap();
+        writeln!(
+            user_file,
+            "[pgmoneta-mcp-users]\nadmin = encrypted-password\n"
+        )
+        .unwrap();
+        load_configuration(
+            config_file.path().to_str().unwrap(),
+            user_file.path().to_str().unwrap(),
+        )
+    }
+
+    fn assert_config_error(content: &str, expected: &str) {
+        let err = load_main_config(content).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains(expected), "expected '{expected}' in: {msg}");
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_unknown_key_in_pgmoneta() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 8000\n\n[pgmoneta]\nhost = localhost\nport = 5000\nmetric = 7001\n",
+            "metric",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_unknown_key_in_pgmoneta_mcp() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 8000\nlog_levle = debug\n\n[pgmoneta]\nhost = localhost\nport = 5000\n",
+            "log_levle",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_unknown_key_in_llm() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 8000\n\n[pgmoneta]\nhost = localhost\nport = 5000\n\n[llm]\nendpoint = http://localhost:8080\nmodel = m\nmax_tool_calls = 5\n",
+            "max_tool_calls",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_unknown_section() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 8000\n\n[pgmoneta]\nhost = localhost\nport = 5000\n\n[pgmonta]\nhost = x\n",
+            "pgmonta",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_zero_port() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 0\n\n[pgmoneta]\nhost = localhost\nport = 5000\n",
+            "Invalid [pgmoneta_mcp].port = 0",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_negative_port() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 8000\n\n[pgmoneta]\nhost = localhost\nport = -1\n",
+            "Invalid [pgmoneta].port = -1",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_port_above_range() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 8000\n\n[pgmoneta]\nhost = localhost\nport = 5000\nmetrics = 70000\n",
+            "Invalid [pgmoneta].metrics = 70000",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_rejects_unknown_log_level() {
+        assert_config_error(
+            "[pgmoneta_mcp]\nport = 8000\nlog_level = debgu\n\n[pgmoneta]\nhost = localhost\nport = 5000\n",
+            "Invalid [pgmoneta_mcp].log_level = 'debgu'",
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_normalizes_log_level_case() {
+        let conf = load_main_config(
+            "[pgmoneta_mcp]\nport = 8000\nlog_level = DEBUG\n\n[pgmoneta]\nhost = localhost\nport = 5000\n",
+        )
+        .unwrap();
+        assert_eq!(conf.pgmoneta_mcp.log_level, "debug");
     }
 
     #[test]
