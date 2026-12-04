@@ -325,6 +325,7 @@ impl ManagementError {
     pub const MANAGEMENT_ERROR_ARCHIVE_NOFORK: u32 = 906;
     pub const MANAGEMENT_ERROR_ARCHIVE_NETWORK: u32 = 907;
     pub const MANAGEMENT_ERROR_ARCHIVE_ERROR: u32 = 908;
+    pub const MANAGEMENT_ERROR_ARCHIVE_RESTORE: u32 = 909;
 
     pub const MANAGEMENT_ERROR_STATUS_NOFORK: u32 = 1000;
     pub const MANAGEMENT_ERROR_STATUS_NETWORK: u32 = 1001;
@@ -423,6 +424,34 @@ impl ManagementError {
     pub const MANAGEMENT_ERROR_MODE_ERROR: u32 = 2804;
     pub const MANAGEMENT_ERROR_MODE_UNKNOWN_ACTION: u32 = 2805;
 
+    pub const MANAGEMENT_ERROR_LIST_S3_NOSERVER: u32 = 2900;
+    pub const MANAGEMENT_ERROR_LIST_S3_NOFORK: u32 = 2901;
+    pub const MANAGEMENT_ERROR_LIST_S3_WORKFLOW: u32 = 2902;
+    pub const MANAGEMENT_ERROR_LIST_S3_JSON_VALUE: u32 = 2903;
+    pub const MANAGEMENT_ERROR_LIST_S3_NETWORK: u32 = 2904;
+    pub const MANAGEMENT_ERROR_LIST_S3_ERROR: u32 = 2905;
+
+    pub const MANAGEMENT_ERROR_PROGRESS_NOSERVER: u32 = 3000;
+    pub const MANAGEMENT_ERROR_PROGRESS_NOFORK: u32 = 3001;
+    pub const MANAGEMENT_ERROR_PROGRESS_NETWORK: u32 = 3002;
+    pub const MANAGEMENT_ERROR_PROGRESS_ERROR: u32 = 3003;
+
+    pub const MANAGEMENT_ERROR_RESTORE_S3_NOSERVER: u32 = 3100;
+    pub const MANAGEMENT_ERROR_RESTORE_S3_NOFORK: u32 = 3101;
+    pub const MANAGEMENT_ERROR_RESTORE_S3_WORKFLOW: u32 = 3102;
+    pub const MANAGEMENT_ERROR_RESTORE_S3_NETWORK: u32 = 3103;
+    pub const MANAGEMENT_ERROR_RESTORE_S3_ERROR: u32 = 3104;
+    pub const MANAGEMENT_ERROR_RESTORE_S3_DOWNLOAD: u32 = 3105;
+
+    // pgmoneta assigns the Azure restore codes the same values as the JOB codes
+    // (3200-3204), so `translate_error_enum` cannot tell them apart and keeps
+    // the JOB translations for these values.
+    pub const MANAGEMENT_ERROR_RESTORE_AZURE_NOSERVER: u32 = 3200;
+    pub const MANAGEMENT_ERROR_RESTORE_AZURE_NOFORK: u32 = 3201;
+    pub const MANAGEMENT_ERROR_RESTORE_AZURE_DOWNLOAD: u32 = 3202;
+    pub const MANAGEMENT_ERROR_RESTORE_AZURE_NETWORK: u32 = 3203;
+    pub const MANAGEMENT_ERROR_RESTORE_AZURE_ERROR: u32 = 3204;
+
     pub const MANAGEMENT_ERROR_JOB_NOSERVER: u32 = 3200;
     pub const MANAGEMENT_ERROR_JOB_NOT_FOUND: u32 = 3201;
     pub const MANAGEMENT_ERROR_JOB_ACTIVE: u32 = 3202;
@@ -434,6 +463,12 @@ impl ManagementError {
     pub const MANAGEMENT_ERROR_JOB_ERROR: u32 = 3208;
     pub const MANAGEMENT_ERROR_JOB_ACTION_INVALID: u32 = 3209;
     pub const MANAGEMENT_ERROR_JOB_REQUEST_INVALID: u32 = 3210;
+
+    pub const MANAGEMENT_ERROR_RESTORE_GCS_NOSERVER: u32 = 3300;
+    pub const MANAGEMENT_ERROR_RESTORE_GCS_NOFORK: u32 = 3301;
+    pub const MANAGEMENT_ERROR_RESTORE_GCS_DOWNLOAD: u32 = 3302;
+    pub const MANAGEMENT_ERROR_RESTORE_GCS_NETWORK: u32 = 3303;
+    pub const MANAGEMENT_ERROR_RESTORE_GCS_ERROR: u32 = 3304;
 
     /// Translates a numeric management error code into a human-readable string.
     ///
@@ -535,6 +570,7 @@ impl ManagementError {
             Self::MANAGEMENT_ERROR_ARCHIVE_NOFORK => "Archive: no fork",
             Self::MANAGEMENT_ERROR_ARCHIVE_NETWORK => "Archive: network error",
             Self::MANAGEMENT_ERROR_ARCHIVE_ERROR => "Archive: error",
+            Self::MANAGEMENT_ERROR_ARCHIVE_RESTORE => "Archive: restore failed",
 
             Self::MANAGEMENT_ERROR_STATUS_NOFORK => "Status: no fork",
             Self::MANAGEMENT_ERROR_STATUS_NETWORK => "Status: network error",
@@ -637,6 +673,25 @@ impl ManagementError {
             Self::MANAGEMENT_ERROR_MODE_ERROR => "Mode: error",
             Self::MANAGEMENT_ERROR_MODE_UNKNOWN_ACTION => "Mode: unknown action",
 
+            Self::MANAGEMENT_ERROR_LIST_S3_NOSERVER => "List S3: no server",
+            Self::MANAGEMENT_ERROR_LIST_S3_NOFORK => "List S3: no fork",
+            Self::MANAGEMENT_ERROR_LIST_S3_WORKFLOW => "List S3: workflow failed",
+            Self::MANAGEMENT_ERROR_LIST_S3_JSON_VALUE => "List S3: invalid JSON value",
+            Self::MANAGEMENT_ERROR_LIST_S3_NETWORK => "List S3: network error",
+            Self::MANAGEMENT_ERROR_LIST_S3_ERROR => "List S3: error",
+
+            Self::MANAGEMENT_ERROR_PROGRESS_NOSERVER => "Progress: no server",
+            Self::MANAGEMENT_ERROR_PROGRESS_NOFORK => "Progress: no fork",
+            Self::MANAGEMENT_ERROR_PROGRESS_NETWORK => "Progress: network error",
+            Self::MANAGEMENT_ERROR_PROGRESS_ERROR => "Progress: error",
+
+            Self::MANAGEMENT_ERROR_RESTORE_S3_NOSERVER => "Restore S3: no server",
+            Self::MANAGEMENT_ERROR_RESTORE_S3_NOFORK => "Restore S3: no fork",
+            Self::MANAGEMENT_ERROR_RESTORE_S3_WORKFLOW => "Restore S3: workflow failed",
+            Self::MANAGEMENT_ERROR_RESTORE_S3_NETWORK => "Restore S3: network error",
+            Self::MANAGEMENT_ERROR_RESTORE_S3_ERROR => "Restore S3: error",
+            Self::MANAGEMENT_ERROR_RESTORE_S3_DOWNLOAD => "Restore S3: download failed",
+
             Self::MANAGEMENT_ERROR_JOB_NOSERVER => "Job: server not found",
             Self::MANAGEMENT_ERROR_JOB_NOT_FOUND => "Job: job not found",
             Self::MANAGEMENT_ERROR_JOB_ACTIVE => "Job: job is active",
@@ -648,6 +703,12 @@ impl ManagementError {
             Self::MANAGEMENT_ERROR_JOB_ERROR => "Job: error",
             Self::MANAGEMENT_ERROR_JOB_ACTION_INVALID => "Job: invalid action",
             Self::MANAGEMENT_ERROR_JOB_REQUEST_INVALID => "Job: invalid request",
+
+            Self::MANAGEMENT_ERROR_RESTORE_GCS_NOSERVER => "Restore GCS: no server",
+            Self::MANAGEMENT_ERROR_RESTORE_GCS_NOFORK => "Restore GCS: no fork",
+            Self::MANAGEMENT_ERROR_RESTORE_GCS_DOWNLOAD => "Restore GCS: download failed",
+            Self::MANAGEMENT_ERROR_RESTORE_GCS_NETWORK => "Restore GCS: network error",
+            Self::MANAGEMENT_ERROR_RESTORE_GCS_ERROR => "Restore GCS: error",
 
             _ => "Unknown error",
         }
@@ -688,4 +749,38 @@ impl LogMode {
     pub const APPEND: &str = "append";
     /// Overwrite or create a new log file.
     pub const CREATE: &str = "create";
+}
+
+#[cfg(test)]
+mod error_enum_tests {
+    use super::ManagementError;
+
+    #[test]
+    fn test_translate_error_enum_new_codes() {
+        let cases = [
+            (909, "Archive: restore failed"),
+            (2900, "List S3: no server"),
+            (2903, "List S3: invalid JSON value"),
+            (3000, "Progress: no server"),
+            (3003, "Progress: error"),
+            (3100, "Restore S3: no server"),
+            (3105, "Restore S3: download failed"),
+            (3300, "Restore GCS: no server"),
+            (3304, "Restore GCS: error"),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(ManagementError::translate_error_enum(code), expected);
+        }
+    }
+
+    #[test]
+    fn test_translate_error_enum_azure_overlaps_job() {
+        // pgmoneta reuses 3200-3204 for both JOB and RESTORE_AZURE; JOB wins.
+        assert_eq!(
+            ManagementError::translate_error_enum(
+                ManagementError::MANAGEMENT_ERROR_RESTORE_AZURE_NOSERVER
+            ),
+            "Job: server not found"
+        );
+    }
 }
