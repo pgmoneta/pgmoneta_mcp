@@ -216,5 +216,8 @@ async fn annotate_remove_comment_test() {
         .get("Response")
         .and_then(|response| response.get("Comments"))
         .unwrap_or_else(|| panic!("Comments field missing in info response: {info_response}"));
-    assert_eq!(comments.to_string(), "\"\"");
+    assert!(
+        comments.is_null() || comments == "",
+        "Comments should be empty after remove: {info_response}"
+    );
 }

@@ -82,6 +82,13 @@ jobs:
 
   full-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgresql: [15, 19]
+    name: full-test (PostgreSQL ${{ matrix.postgresql }})
+    env:
+      TEST_PG_VERSION: ${{ matrix.postgresql }}
     container:
       image: docker.io/rockylinux/rockylinux:10
       options: --privileged -v /var/run/docker.sock:/var/run/docker.sock
@@ -98,6 +105,6 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v5
       with:
-        name: full-logs
+        name: full-logs-pg${{ matrix.postgresql }}
         path: /tmp/pgmoneta-test/log/test.log
         if-no-files-found: ignore

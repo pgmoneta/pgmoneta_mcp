@@ -39,7 +39,7 @@ echo "Initializing pgmoneta..."
 su - pgmoneta -c "pgmoneta-admin -f /pgmoneta/pgmoneta_admins.conf -U ${PG_REPL_USER_NAME} -P ${PG_REPL_USER_PASSWORD} user add"
 su - pgmoneta -c "pgmoneta-admin -f /pgmoneta/pgmoneta_users.conf -U ${PG_REPL_USER_NAME} -P ${PG_REPL_USER_PASSWORD} user add"
 
-su - pgmoneta -c "echo \"PATH=/usr/pgsql-18/bin:\$PATH\" > /home/pgmoneta/.bashrc"
+su - pgmoneta -c "echo \"PATH=${PGROOT:?}/bin:\$PATH\" > /home/pgmoneta/.bashrc"
 su - pgmoneta -c "echo \"export PATH\" >> /home/pgmoneta/.bashrc"
 
 echo "Setup complete!"

@@ -396,6 +396,19 @@ mod tests {
     }
 
     #[test]
+    fn test_translate_result_keeps_postgresql_versions() {
+        let input = r#"{"Outcome":{"Status":true},"Response":{"MajorVersion":19,"MinorVersion":0,"ServerVersion":"0.22.0","Backups":[{"Backup":"20261205101010","MajorVersion":15,"MinorVersion":14}]}}"#;
+        let result = PgmonetaHandler::generate_call_tool_result_string(input);
+
+        let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(parsed["Response"]["MajorVersion"], json!(19));
+        assert_eq!(parsed["Response"]["MinorVersion"], json!(0));
+        assert_eq!(parsed["Response"]["ServerVersion"], json!("0.22.0"));
+        assert_eq!(parsed["Response"]["Backups"][0]["MajorVersion"], json!(15));
+        assert_eq!(parsed["Response"]["Backups"][0]["MinorVersion"], json!(14));
+    }
+
+    #[test]
     fn test_translate_result_preserves_unknown_compression_enum() {
         let input = r#"{"Outcome":"success","Compression":18}"#;
         let result = PgmonetaHandler::generate_call_tool_result_string(input);

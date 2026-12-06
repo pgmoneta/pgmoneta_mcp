@@ -30,6 +30,9 @@ const MAX_FRAME_LEN: usize = 64 * 1024 * 1024;
 #[derive(Serialize, Clone, Debug)]
 struct PingRequest;
 
+#[derive(Serialize, Clone, Debug)]
+struct StatusRequest {}
+
 pub struct TestEnv(Option<ContainerAsync<GenericImage>>);
 
 impl TestEnv {
@@ -161,15 +164,20 @@ pub async fn init_config() -> TestEnv {
         let port = env_or_default("PGMONETA_MCP_TEST_PORT", "5002")
             .parse::<i32>()
             .expect("PGMONETA_MCP_TEST_PORT must be a number");
-        init_config_for_pgmoneta(&host, port);
+        init_config_for_pgmoneta(&host, port, 5001);
         wait_for_pgmoneta(None).await;
         return TestEnv(None);
     }
 
-    let image_name = std::env::var("PGMONETA_MCP_TEST_IMAGE")
-        .unwrap_or_else(|_| "pgmoneta-mcp-test-suite".to_string());
+    let image_name = std::env::var("PGMONETA_MCP_TEST_IMAGE").unwrap_or_else(|_| {
+        format!(
+            "pgmoneta-mcp-test-suite-pg{}",
+            env_or_default("TEST_PG_VERSION", "19")
+        )
+    });
     let container = GenericImage::new(image_name.as_str(), "latest")
         .with_exposed_port(5002.tcp())
+        .with_exposed_port(5001.tcp())
         .with_env_var("PG_DATABASE", env_or_default("PG_DATABASE", "mydb"))
         .with_env_var(
             "PG_DATABASE_ENCODING",
@@ -206,7 +214,11 @@ pub async fn init_config() -> TestEnv {
         .get_host_port_ipv4(5002)
         .await
         .expect("mapped pgmoneta port should be available");
-    init_config_for_pgmoneta(&host, i32::from(port));
+    let metrics = container
+        .get_host_port_ipv4(5001)
+        .await
+        .expect("mapped pgmoneta metrics port should be available");
+    init_config_for_pgmoneta(&host, i32::from(port), i32::from(metrics));
     wait_for_pgmoneta(Some(&container)).await;
 
     TestEnv(Some(container))
@@ -271,27 +283,36 @@ async fn prepare_file_fixture(env: &TestEnv, script: &str) {
     );
 }
 
+/// pgmoneta answers ping before it marks its servers online, and refuses backups until then.
+async fn pgmoneta_ready() -> anyhow::Result<()> {
+    let response = send_management_request("backup_user", Command::PING, PingRequest).await?;
+    let json: Value = serde_json::from_str(&response)?;
+    if json["Outcome"]["Status"] != true && json["Outcome"]["Status"] != "OK" {
+        return Err(anyhow!(
+            "pgmoneta ping returned an unsuccessful response: {json}"
+        ));
+    }
+
+    let response =
+        send_management_request("backup_user", Command::STATUS, StatusRequest {}).await?;
+    let json: Value = serde_json::from_str(&response)?;
+    let servers = json["Response"]["Servers"]
+        .as_array()
+        .ok_or_else(|| anyhow!("pgmoneta status has no servers: {json}"))?;
+    if servers.is_empty() || servers.iter().any(|server| server["Online"] != true) {
+        return Err(anyhow!("pgmoneta servers are not online yet: {json}"));
+    }
+    Ok(())
+}
+
 async fn wait_for_pgmoneta(container: Option<&ContainerAsync<GenericImage>>) {
     let deadline = Instant::now() + Duration::from_secs(90);
 
     loop {
-        let last_error = match timeout(
-            Duration::from_secs(5),
-            send_management_request("backup_user", Command::PING, PingRequest),
-        )
-        .await
-        {
-            Ok(Ok(response)) => match serde_json::from_str::<Value>(&response) {
-                Ok(json)
-                    if json["Outcome"]["Status"] == true || json["Outcome"]["Status"] == "OK" =>
-                {
-                    return;
-                }
-                Ok(json) => format!("pgmoneta ping returned an unsuccessful response: {json}"),
-                Err(error) => format!("pgmoneta ping returned invalid JSON: {error}"),
-            },
+        let last_error = match timeout(Duration::from_secs(5), pgmoneta_ready()).await {
+            Ok(Ok(())) => return,
             Ok(Err(error)) => error.to_string(),
-            Err(_) => "pgmoneta ping attempt timed out".to_string(),
+            Err(_) => "pgmoneta readiness check timed out".to_string(),
         };
 
         if Instant::now() >= deadline {
@@ -312,7 +333,7 @@ async fn wait_for_pgmoneta(container: Option<&ContainerAsync<GenericImage>>) {
     }
 }
 
-pub fn init_config_for_pgmoneta(host: &str, port: i32) {
+pub fn init_config_for_pgmoneta(host: &str, port: i32, metrics: i32) {
     let host = host.to_string();
     INIT_CONFIG.call_once(|| {
         let force_plain = std::env::var("PGMONETA_MCP_FORCE_PLAIN")
@@ -359,7 +380,7 @@ pub fn init_config_for_pgmoneta(host: &str, port: i32) {
             pgmoneta: PgmonetaConfiguration {
                 host,
                 port,
-                metrics: 5001,
+                metrics,
                 compression,
                 encryption,
             },

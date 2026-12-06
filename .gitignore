@@ -4,3 +4,4 @@
 **/master.key
 **/default.profraw
 rpmbuild/
+test/.test-suite-image*.sha256

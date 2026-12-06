@@ -15,6 +15,14 @@
 ## along with this program. If not, see <https://www.gnu.org/licenses/>.
 set -euo pipefail
 
+readonly TEST_PG_VERSION="${TEST_PG_VERSION:-19}"
+if [[ ! "$TEST_PG_VERSION" =~ ^(15|16|17|18|19)$ ]]; then
+    echo "Error: TEST_PG_VERSION=$TEST_PG_VERSION is not supported; use 15, 16, 17, 18 or 19" >&2
+    exit 1
+fi
+export TEST_PG_VERSION
+export PGROOT="/usr/pgsql-$TEST_PG_VERSION"
+
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly PGMONETA_DIR="$HOME/.pgmoneta"
 readonly PGMONETA_MCP_DIR="$HOME/.pgmoneta-mcp"
@@ -22,7 +30,7 @@ readonly PGMONETA_MASTER_KEY_FILE="$PGMONETA_DIR/master.key"
 readonly MCP_MASTER_KEY_FILE="$PGMONETA_MCP_DIR/master.key"
 readonly TEST_SUITE_DIR_NAME="test-suite"
 readonly TEST_SUITE_DIR="$SCRIPT_DIR/$TEST_SUITE_DIR_NAME"
-readonly TEST_SUITE_IMAGE_HASH_FILE="$SCRIPT_DIR/.test-suite-image.sha256"
+readonly TEST_SUITE_IMAGE_HASH_FILE="$SCRIPT_DIR/.test-suite-image-pg$TEST_PG_VERSION.sha256"
 readonly TEST_MASTER_KEY="$TEST_SUITE_DIR/master.key"
 readonly CONF_FILES="$TEST_SUITE_DIR/conf"
 readonly BIN_DIR="$TEST_SUITE_DIR/usr/bin"
@@ -46,8 +54,8 @@ TEST_SUITE_IMAGE_CHANGED=false
 POSTGRES_PID=
 PGMONETA_PID=
 
-readonly CONTAINER_NAME="pgmoneta-container"
-readonly IMAGE_NAME="pgmoneta-mcp-test-suite"
+readonly CONTAINER_NAME="pgmoneta-container-pg$TEST_PG_VERSION"
+readonly IMAGE_NAME="pgmoneta-mcp-test-suite-pg$TEST_PG_VERSION"
 
 ## Env vars
 export PG_DATABASE=${PG_DATABASE:-"mydb"}
@@ -133,7 +141,7 @@ build_composed_image() {
     ## check if image name exists, if yes skip build
     if [[ "$GENERATE_NEW_IMAGE" == false ]] \
         && [[ "$current_hash" == "$previous_hash" ]] \
-        && $container_engine images --format "{{.Repository}}" 2>/dev/null | grep -q "$IMAGE_REF"; then
+        && $container_engine images --format "{{.Repository}}" 2>/dev/null | grep -qx "$IMAGE_REF"; then
         echo "Image '$IMAGE_REF' already exists. Skipping build."
         TEST_SUITE_IMAGE_CHANGED=false
         return 0
@@ -141,7 +149,8 @@ build_composed_image() {
     if [[ "$current_hash" != "$previous_hash" ]]; then
         echo "Test suite sources changed. Rebuilding image '$IMAGE_REF'."
     fi
-    $container_engine build --no-cache -t "$IMAGE_REF" .
+    echo "Building '$IMAGE_REF' with PostgreSQL $TEST_PG_VERSION"
+    $container_engine build --no-cache --build-arg TEST_PG_VERSION="$TEST_PG_VERSION" -t "$IMAGE_REF" .
     printf '%s\n' "$current_hash" > "$TEST_SUITE_IMAGE_HASH_FILE"
     TEST_SUITE_IMAGE_CHANGED=true
 }
@@ -421,9 +430,8 @@ ci_install_utilities() {
     rm -f /tmp/epel-release.rpm /tmp/pgdg.rpm
 
     # EPEL notes that many packages (including devel headers) may require CRB.
-    if command -v crb >/dev/null 2>&1; then
-        crb enable || true
-    fi
+    dnf install -y 'dnf-command(config-manager)'
+    dnf config-manager --set-enabled crb
 
     dnf update -y
     dnf install -y cargo nmap-ncat git gcc clang cmake make curl tar
@@ -453,7 +461,7 @@ ci_install_utilities() {
     fi
     dnf install -y libssh-devel bzip2-devel
     dnf install -y libarchive libarchive-devel python3-docutils libatomic
-    dnf install -y postgresql18 postgresql18-server postgresql18-contrib postgresql18-libs
+    dnf install -y "postgresql$TEST_PG_VERSION" "postgresql$TEST_PG_VERSION-server" "postgresql$TEST_PG_VERSION-contrib" "postgresql$TEST_PG_VERSION-libs"
 }
 
 ci_install_pgmoneta_from_main() {
@@ -483,6 +491,24 @@ ci_install_pgmoneta_from_main() {
     pgmoneta --version || true
 }
 
+ci_install_pgmoneta_ext() {
+    [ "$TEST_PG_VERSION" -lt 17 ] || return 0
+
+    local repo_dir="/tmp/pgmoneta_ext"
+
+    echo "Installing pgmoneta_ext for PostgreSQL $TEST_PG_VERSION..."
+    dnf install -y "postgresql$TEST_PG_VERSION-devel"
+    rm -rf "$repo_dir"
+    git clone --depth 1 https://github.com/pgmoneta/pgmoneta_ext.git "$repo_dir"
+
+    mkdir -p "$repo_dir/build"
+    pushd "$repo_dir/build" >/dev/null
+    PATH="$PGROOT/bin:$PATH" cmake -DDOCS=false ..
+    make
+    make install
+    popd >/dev/null
+}
+
 ci_handle_master_key() {
     su - pgmoneta <<EOF
 $(declare -f setup_master_key copy_master_key generate_master_key handle_master_key)
@@ -507,6 +533,7 @@ ci_setup() {
     mkdir -p /pgdata /pgwal /pgmoneta /pglog
     ci_install_utilities
     ci_install_pgmoneta_from_main
+    ci_install_pgmoneta_ext
     ci_create_users
     ci_handle_master_key
     cp "$CONF_FILES"/* /tmp/
@@ -623,10 +650,11 @@ show_status() {
     local engine
     engine="$(get_container_engine)"
     echo "Engine   : $engine"
+    echo "Postgres : $TEST_PG_VERSION (TEST_PG_VERSION)"
 
     # Image
     get_image_name
-    if $engine images --format "{{.Repository}}" 2>/dev/null | grep -q "$IMAGE_NAME"; then
+    if $engine images --format "{{.Repository}}" 2>/dev/null | grep -qx "$IMAGE_REF"; then
         echo "Image    : $IMAGE_NAME (found)"
     else
         echo "Image    : $IMAGE_NAME (not built)"
@@ -814,12 +842,15 @@ usage() {
    echo " status         Show test environment status (image, container, ports, master key)"
    echo "Options (run tests with optional filter; default is full suite):"
    echo " -m, --module NAME   Run all tests in module NAME"
+   echo "Environment:"
+   echo " TEST_PG_VERSION     PostgreSQL version to test against: 15, 16, 17, 18 or 19 (default 19)"
    echo "Examples:"
     echo "  $0                  Run full test suite"
      echo "  $0 test             Run full test suite"
     echo "  $0 build            Build the service image without running tests"
    echo "  $0 test -m security       Run all tests in module 'security'"
    echo "  $0 integration -m info_test    Run integration tests in module 'info_test'"
+   echo "  TEST_PG_VERSION=15 $0 integration   Run integration tests against PostgreSQL 15"
    exit 1
 }
 

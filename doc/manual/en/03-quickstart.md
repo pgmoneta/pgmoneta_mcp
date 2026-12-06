@@ -30,7 +30,7 @@ system.
 
 ## Set up pgmoneta
 
-You need PostgreSQL 14+ and pgmoneta installed and running. See pgmoneta's
+You need PostgreSQL 15 to 19 and pgmoneta installed and running. See pgmoneta's
 [manual](https://github.com/pgmoneta/pgmoneta/tree/main/doc/manual/en) for how
 to install and run pgmoneta.
 

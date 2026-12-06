@@ -9,6 +9,8 @@ for [pgmoneta](https://pgmoneta.github.io/), a backup / restore solution for [Po
 
 ## Overview
 
+**pgmoneta MCP** supports PostgreSQL 15 to 19, the same versions as pgmoneta.
+
 **pgmoneta MCP** is built upon [rmcp](https://docs.rs/rmcp/latest/rmcp/).
 
 It uses [SCRAM-SHA-256](https://datatracker.ietf.org/doc/html/rfc7677) to authenticate with pgmoneta server.
@@ -80,6 +82,11 @@ cd pgmoneta_mcp
 cargo build
 cd target/debug
 ```
+
+## Testing
+
+Run `test/check.sh`; `TEST_PG_VERSION` selects the PostgreSQL version (15 to 19, default 19).
+See [doc/TEST.md](doc/TEST.md).
 
 ## Contributing
 

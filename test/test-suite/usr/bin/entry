@@ -28,7 +28,10 @@ echo "Starting PostgreSQL..."
 /usr/bin/run-postgresql &
 POSTGRES_PID=$!
 
-sleep 5
+until [ -f /tmp/postgresql.ready ] && "${PGROOT:?}/bin/pg_isready" -q -h /tmp -p 5432; do
+	kill -0 "$POSTGRES_PID" 2>/dev/null || exit 1
+	sleep 1
+done
 
 echo "Starting pgmoneta..."
 /usr/bin/run-pgmoneta &
