@@ -15,10 +15,21 @@ curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.car
 
 ## Running Tests
 
-To run the tests, simply run `<PATH_TO_PGMONETA_MCP>/test/check.sh`. The script will build a composed image containing PostgreSQL 18 and pgmoneta, start a docker/podman container using the image (so make sure you at least have one of them installed and have the corresponding container engine started), and run the regular test suite. 
+To run the tests, simply run `<PATH_TO_PGMONETA_MCP>/test/check.sh`. The script will build a composed image containing PostgreSQL (19 by default, see below) and pgmoneta, start a docker/podman container using the image (so make sure you at least have one of them installed and have the corresponding container engine started), and run the regular test suite. 
 The containerized pgmoneta-postgres composed server will have a `backup_user` user with the replication attribute, a normal user `myuser` and a database `mydb`.
 
 The script then runs pgmoneta_mcp tests in your local environment. The tests are run locally so that you may leverage stdout to debug.
+
+## PostgreSQL version
+pgmoneta_mcp is tested against PostgreSQL 15 to 19. Set `TEST_PG_VERSION` to pick the version used by the
+test image and by `ci` mode; the default is 19. Each version gets its own image (`pgmoneta-mcp-test-suite-pg<version>`),
+so switching versions does not rebuild the others.
+
+```sh
+TEST_PG_VERSION=15 <PATH_TO_PGMONETA_MCP>/test/check.sh integration
+```
+
+Other values are rejected.
 
 ## Build only (no tests) 
 Run `<PATH_TO_PGMONETA>/test/check.sh build` to prepare the test environment (image, master key generation) without running tests. This always does a full build.

@@ -100,6 +100,16 @@ bash test/check.sh
 bash test/check.sh test
 ```
 
+### PostgreSQL version
+
+`TEST_PG_VERSION` selects the PostgreSQL version (15, 16, 17, 18 or 19; default 19):
+
+```bash
+TEST_PG_VERSION=15 bash test/check.sh integration
+```
+
+CI runs the `ci` mode on PostgreSQL 15 and 19.
+
 ### CI integration run (matrix only)
 
 Runs only the 20-combination `info_test` matrix.

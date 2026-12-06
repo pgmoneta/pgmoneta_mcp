@@ -38,4 +38,23 @@ async fn info_test() {
     } else {
         panic!("Header field missing");
     };
+
+    let body = json
+        .get("Response")
+        .unwrap_or_else(|| panic!("Response field missing: {response}"));
+    let major = body
+        .get("MajorVersion")
+        .and_then(Value::as_u64)
+        .unwrap_or_else(|| panic!("MajorVersion should be a number: {response}"));
+    assert!(
+        body.get("MinorVersion").is_some_and(Value::is_u64),
+        "MinorVersion should be a number: {response}"
+    );
+    if let Ok(expected) = std::env::var("TEST_PG_VERSION") {
+        assert_eq!(
+            major.to_string(),
+            expected,
+            "backup should report the PostgreSQL major version under test"
+        );
+    }
 }

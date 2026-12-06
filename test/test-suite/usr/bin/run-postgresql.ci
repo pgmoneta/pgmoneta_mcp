@@ -34,7 +34,7 @@ fi
 chmod 700 /pgdata/ /pgwal/ /pglog/
 chown -R postgres:postgres /pgdata/ /pgwal/ /pglog/
 
-su - postgres -c "/usr/pgsql-18/bin/initdb -k -X /pgwal/ -D /pgdata/ --locale-provider=icu --icu-locale=en-US"
+su - postgres -c "${PGROOT:?}/bin/initdb -k -X /pgwal/ -D /pgdata/ --locale-provider=icu --icu-locale=en-US"
 
 sed -i "s|PG_MAX_CONNECTIONS|$PG_MAX_CONNECTIONS|g" /tmp/postgresql.conf
 sed -i "s|PG_SHARED_BUFFERS|$PG_SHARED_BUFFERS|g" /tmp/postgresql.conf
@@ -44,6 +44,9 @@ sed -i "s|PG_EFFECTIVE_CACHE_SIZE|$PG_EFFECTIVE_CACHE_SIZE|g" /tmp/postgresql.co
 sed -i "s|PG_MAX_WAL_SIZE|$PG_MAX_WAL_SIZE|g" /tmp/postgresql.conf
 sed -i "s|PG_PASSWORD_ENCRYPTION|$PG_PASSWORD_ENCRYPTION|g" /tmp/postgresql.conf
 sed -i "s|PG_LOG_LEVEL|$PG_LOG_LEVEL|g" /tmp/postgresql.conf
+if [ "${TEST_PG_VERSION:?}" -lt 17 ]; then
+    sed -i "/^summarize_wal/d" /tmp/postgresql.conf
+fi
 
 sed -i "s|PG_DATABASE|$PG_DATABASE|g" /tmp/pg_hba.conf
 sed -i "s|PG_USER_NAME|$PG_USER_NAME|g" /tmp/pg_hba.conf
@@ -62,8 +65,12 @@ sed -i "s|PG_REPL_USER_NAME|$PG_REPL_USER_NAME|g" /tmp/setup.sql
 sed -i "s|PG_REPL_USER_PASSWORD|$PG_REPL_USER_PASSWORD|g" /tmp/setup.sql
 
 
-su - postgres -c "/usr/pgsql-18/bin/pg_ctl -D /pgdata/ -w start"
-su - postgres -c "/usr/pgsql-18/bin/psql -h /tmp -q -f /tmp/setup.sql postgres"
-su - postgres -c "/usr/pgsql-18/bin/pg_ctl -D /pgdata/ stop"
+su - postgres -c "${PGROOT:?}/bin/pg_ctl -D /pgdata/ -w start"
+su - postgres -c "${PGROOT:?}/bin/psql -h /tmp -q -f /tmp/setup.sql postgres"
+if [ "${TEST_PG_VERSION:?}" -lt 17 ]; then
+    sed -i "s|PG_REPL_USER_NAME|$PG_REPL_USER_NAME|g" /tmp/pgmoneta_ext.sql
+    su - postgres -c "${PGROOT:?}/bin/psql -h /tmp -q -v ON_ERROR_STOP=1 -f /tmp/pgmoneta_ext.sql postgres" || exit 1
+fi
+su - postgres -c "${PGROOT:?}/bin/pg_ctl -D /pgdata/ stop"
 
-exec su - postgres -c "/usr/pgsql-18/bin/postgres -D /pgdata/"
+exec su - postgres -c "${PGROOT:?}/bin/postgres -D /pgdata/"

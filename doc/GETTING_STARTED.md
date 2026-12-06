@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-You need to have PostgreSQL 14+ and pgmoneta installed and running. See pgmoneta's
+You need to have PostgreSQL 15 to 19 and pgmoneta installed and running. See pgmoneta's
 [manual](https://github.com/pgmoneta/pgmoneta/tree/main/doc/manual/en) on how to install and run pgmoneta. Note that
 you need to run pgmoneta in remote admin mode, with yourself added to the users configuration. You also need to configure
 `management` in your configuration to specify the port the pgmoneta server runs management at.

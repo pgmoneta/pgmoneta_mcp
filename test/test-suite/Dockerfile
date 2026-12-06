@@ -19,8 +19,9 @@ LABEL maintainer="Jesper Pedersen <jesperpedersen.db@gmail.com>"
 LABEL summary="PostgreSQL and pgmoneta Composed Image" \
       description="PostgreSQL and pgmoneta Composed Image"
 
-ENV PGVERSION="18"
-ENV PGROOT="/usr/pgsql-${PGVERSION}"
+ARG TEST_PG_VERSION=19
+ENV TEST_PG_VERSION="${TEST_PG_VERSION}"
+ENV PGROOT="/usr/pgsql-${TEST_PG_VERSION}"
 
 
 RUN mkdir -p /conf-pgmoneta /conf-postgres /pgdata /pgwal /pgmoneta /pglog
@@ -30,6 +31,7 @@ COPY conf/pgmoneta.conf /conf-pgmoneta/pgmoneta.conf
 COPY conf/postgresql.conf /conf-postgres/postgresql.conf
 COPY conf/pg_hba.conf /conf-postgres/pg_hba.conf
 COPY conf/setup.sql /conf-postgres/setup.sql
+COPY conf/pgmoneta_ext.sql /conf-postgres/pgmoneta_ext.sql
 
 # copy executables
 COPY usr/bin/run-pgmoneta /usr/bin/run-pgmoneta
@@ -55,7 +57,7 @@ RUN if ! curl --retry 3 --retry-all-errors --connect-timeout 2 -fsSL -o /tmp/epe
  && dnf -y update \
  && dnf -y install wget tar crontabs git gcc make cmake openssl-devel systemd-devel zlib-devel bzip2-devel libarchive-devel libssh-devel libatomic python3-docutils zstd \
  && (dnf -y install ncurses-devel || dnf -y install libncurses-devel) \
- && dnf -y install postgresql18 postgresql18-server postgresql18-contrib postgresql18-libs \
+ && dnf -y install postgresql${TEST_PG_VERSION} postgresql${TEST_PG_VERSION}-server postgresql${TEST_PG_VERSION}-contrib postgresql${TEST_PG_VERSION}-libs \
  && (dnf -y install zstd-devel || dnf -y install libzstd-devel) \
  && (dnf -y install lz4-devel || dnf -y install liblz4-devel) \
  && (dnf -y install cjson-devel || dnf -y install libcjson-devel)
@@ -99,6 +101,19 @@ RUN git clone --depth 1 --branch main https://github.com/pgmoneta/pgmoneta.git /
  && make install \
  && rm -rf /tmp/pgmoneta-main \
  && dnf -y clean all
+
+# Incremental backup needs pgmoneta_ext before PostgreSQL 17
+RUN if [ "${TEST_PG_VERSION}" -lt 17 ]; then \
+        dnf -y install postgresql${TEST_PG_VERSION}-devel \
+     && git clone --depth 1 https://github.com/pgmoneta/pgmoneta_ext.git /tmp/pgmoneta_ext \
+     && mkdir -p /tmp/pgmoneta_ext/build \
+     && cd /tmp/pgmoneta_ext/build \
+     && PATH="${PGROOT}/bin:${PATH}" cmake -DDOCS=false .. \
+     && make \
+     && make install \
+     && rm -rf /tmp/pgmoneta_ext \
+     && dnf -y clean all; \
+    fi
 
 RUN useradd -ms /bin/bash pgmoneta \
  && mkdir -p /home/pgmoneta/.pgmoneta \

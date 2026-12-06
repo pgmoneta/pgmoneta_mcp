@@ -37,7 +37,7 @@ if [ -z "${PG_DATABASE}" ] ||
     exit 1
 fi
 
-su - postgres -c "/usr/pgsql-18/bin/initdb -k -X /pgwal/ -D /pgdata/ --locale-provider=icu --icu-locale=en-US"
+su - postgres -c "${PGROOT:?}/bin/initdb -k -X /pgwal/ -D /pgdata/ --locale-provider=icu --icu-locale=en-US"
 
 sed -i "s|PG_MAX_CONNECTIONS|$PG_MAX_CONNECTIONS|g" /conf-postgres/postgresql.conf
 sed -i "s|PG_SHARED_BUFFERS|$PG_SHARED_BUFFERS|g" /conf-postgres/postgresql.conf
@@ -47,6 +47,9 @@ sed -i "s|PG_EFFECTIVE_CACHE_SIZE|$PG_EFFECTIVE_CACHE_SIZE|g" /conf-postgres/pos
 sed -i "s|PG_MAX_WAL_SIZE|$PG_MAX_WAL_SIZE|g" /conf-postgres/postgresql.conf
 sed -i "s|PG_PASSWORD_ENCRYPTION|$PG_PASSWORD_ENCRYPTION|g" /conf-postgres/postgresql.conf
 sed -i "s|PG_LOG_LEVEL|$PG_LOG_LEVEL|g" /conf-postgres/postgresql.conf
+if [ "${TEST_PG_VERSION:?}" -lt 17 ]; then
+    sed -i "/^summarize_wal/d" /conf-postgres/postgresql.conf
+fi
 
 sed -i "s|PG_DATABASE|$PG_DATABASE|g" /conf-postgres/pg_hba.conf
 sed -i "s|PG_USER_NAME|$PG_USER_NAME|g" /conf-postgres/pg_hba.conf
@@ -64,8 +67,13 @@ sed -i "s|PG_USER_PASSWORD|$PG_USER_PASSWORD|g" /conf-postgres/setup.sql
 sed -i "s|PG_REPL_USER_NAME|$PG_REPL_USER_NAME|g" /conf-postgres/setup.sql
 sed -i "s|PG_REPL_USER_PASSWORD|$PG_REPL_USER_PASSWORD|g" /conf-postgres/setup.sql
 
-su - postgres -c "/usr/pgsql-18/bin/pg_ctl -D /pgdata/ -w start"
-su - postgres -c "/usr/pgsql-18/bin/psql -h /tmp -q -f /conf-postgres/setup.sql postgres"
-su - postgres -c "/usr/pgsql-18/bin/pg_ctl -D /pgdata/ stop"
+su - postgres -c "${PGROOT:?}/bin/pg_ctl -D /pgdata/ -w start"
+su - postgres -c "${PGROOT:?}/bin/psql -h /tmp -q -f /conf-postgres/setup.sql postgres"
+if [ "${TEST_PG_VERSION:?}" -lt 17 ]; then
+    sed -i "s|PG_REPL_USER_NAME|$PG_REPL_USER_NAME|g" /conf-postgres/pgmoneta_ext.sql
+    su - postgres -c "${PGROOT:?}/bin/psql -h /tmp -q -v ON_ERROR_STOP=1 -f /conf-postgres/pgmoneta_ext.sql postgres" || exit 1
+fi
+su - postgres -c "${PGROOT:?}/bin/pg_ctl -D /pgdata/ stop"
 
-exec su - postgres -c "/usr/pgsql-18/bin/postgres -D /pgdata/ \"\$@\""
+touch /tmp/postgresql.ready
+exec su - postgres -c "${PGROOT:?}/bin/postgres -D /pgdata/ \"\$@\""
