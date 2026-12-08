@@ -141,6 +141,20 @@ impl PgmonetaHandler {
         Ok(response)
     }
 
+    /// Translates an unsigned integer enum field, preserving the original value
+    /// when it is not a `u64`, overflows `T`, or is unrecognized.
+    fn translate_enum<T: TryFrom<u64>>(
+        value: &Value,
+        translate: fn(T) -> anyhow::Result<&'static str>,
+    ) -> Value {
+        value
+            .as_u64()
+            .and_then(|code| T::try_from(code).ok())
+            .and_then(|code| translate(code).ok())
+            .map(Value::from)
+            .unwrap_or_else(|| value.clone())
+    }
+
     /// Recursively translates numeric/raw fields in the pgmoneta response into human-readable formats.
     ///
     /// This includes:
@@ -199,34 +213,15 @@ impl PgmonetaHandler {
                     trans_res.insert(key.clone(), value.clone());
                 }
             } else if key == compression_field {
-                if let Some(compression) = value.as_u64() {
-                    match u8::try_from(compression)
-                        .map_err(anyhow::Error::from)
-                        .and_then(Compression::translate_compression_enum)
-                    {
-                        Ok(compression_str) => {
-                            trans_res.insert(key.clone(), Value::from(compression_str));
-                        }
-                        Err(_) => {
-                            trans_res.insert(key.clone(), value.clone());
-                        }
-                    }
-                } else {
-                    trans_res.insert(key.clone(), value.clone());
-                }
+                trans_res.insert(
+                    key.clone(),
+                    Self::translate_enum::<u8>(value, Compression::translate_compression_enum),
+                );
             } else if key == encryption_field {
-                if let Some(encryption) = value.as_u64() {
-                    match Encryption::translate_encryption_enum(encryption as u8) {
-                        Ok(encryption_str) => {
-                            trans_res.insert(key.clone(), Value::from(encryption_str));
-                        }
-                        Err(_) => {
-                            trans_res.insert(key.clone(), value.clone());
-                        }
-                    }
-                } else {
-                    trans_res.insert(key.clone(), value.clone());
-                }
+                trans_res.insert(
+                    key.clone(),
+                    Self::translate_enum::<u8>(value, Encryption::translate_encryption_enum),
+                );
             } else if key == command_field {
                 if let Some(command) = value.as_u64() {
                     match Command::translate_command_enum(command as u32) {
@@ -437,6 +432,39 @@ mod tests {
         assert!(result.is_ok());
         let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
         assert_eq!(parsed["Compression"], json!("zstd"));
+    }
+
+    #[test]
+    fn test_translate_result_preserves_unknown_encryption_enum() {
+        let input = r#"{"Outcome":"success","Encryption":18}"#;
+        let result = PgmonetaHandler::generate_call_tool_result_string(input);
+
+        assert!(result.is_ok());
+        let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(parsed["Encryption"], json!(18));
+    }
+
+    #[test]
+    fn test_translate_result_does_not_truncate_out_of_range_encryption() {
+        // 256 and 257 would wrap to 0 (none) and 1 (aes_256_gcm) with `as u8`.
+        for code in [256, 257, 512, 1024] {
+            let input = format!(r#"{{"Outcome":"success","Encryption":{code}}}"#);
+            let result = PgmonetaHandler::generate_call_tool_result_string(&input);
+
+            assert!(result.is_ok());
+            let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+            assert_eq!(parsed["Encryption"], json!(code));
+        }
+    }
+
+    #[test]
+    fn test_translate_result_translates_known_encryption_enum() {
+        let input = r#"{"Outcome":"success","Encryption":1}"#;
+        let result = PgmonetaHandler::generate_call_tool_result_string(input);
+
+        assert!(result.is_ok());
+        let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(parsed["Encryption"], json!("aes_256_gcm"));
     }
 
     #[test]
