@@ -145,7 +145,7 @@ jobs:
           # The release tarball nests everything under Eisvogel-<version>/, so
           # strip that component to place eisvogel.latex directly where pandoc's
           # --template eisvogel looks (the templates data directory).
-          EISVOGEL_VERSION=3.5.0
+          EISVOGEL_VERSION=3.5.1
           mkdir -p ~/.local/share/pandoc/templates
           curl -fsSLo /tmp/eisvogel.tar.gz \
             "https://github.com/Wandmalfarbe/pandoc-latex-template/releases/download/v${EISVOGEL_VERSION}/Eisvogel.tar.gz"
