@@ -216,7 +216,10 @@ impl PgmonetaHandler {
                 }
             } else if key == encryption_field {
                 if let Some(encryption) = value.as_u64() {
-                    match Encryption::translate_encryption_enum(encryption as u8) {
+                    match u8::try_from(encryption)
+                        .map_err(anyhow::Error::from)
+                        .and_then(Encryption::translate_encryption_enum)
+                    {
                         Ok(encryption_str) => {
                             trans_res.insert(key.clone(), Value::from(encryption_str));
                         }
@@ -229,7 +232,10 @@ impl PgmonetaHandler {
                 }
             } else if key == command_field {
                 if let Some(command) = value.as_u64() {
-                    match Command::translate_command_enum(command as u32) {
+                    match u32::try_from(command)
+                        .map_err(anyhow::Error::from)
+                        .and_then(Command::translate_command_enum)
+                    {
                         Ok(command_str) => {
                             trans_res.insert(key.clone(), Value::from(command_str));
                         }
@@ -242,8 +248,15 @@ impl PgmonetaHandler {
                 }
             } else if key == error_field {
                 if let Some(error) = value.as_u64() {
-                    let error_msg = ManagementError::translate_error_enum(error as u32);
-                    trans_res.insert(key.clone(), Value::from(error_msg));
+                    match u32::try_from(error) {
+                        Ok(error) => {
+                            let error_msg = ManagementError::translate_error_enum(error);
+                            trans_res.insert(key.clone(), Value::from(error_msg));
+                        }
+                        Err(_) => {
+                            trans_res.insert(key.clone(), value.clone());
+                        }
+                    }
                 } else {
                     trans_res.insert(key.clone(), value.clone());
                 }
@@ -403,6 +416,16 @@ mod tests {
         assert!(result.is_ok());
         let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
         assert_eq!(parsed["Compression"], json!(18));
+    }
+
+    #[test]
+    fn test_translate_result_preserves_out_of_range_encryption_enum() {
+        let input = r#"{"Outcome":"success","Encryption":256}"#;
+        let result = PgmonetaHandler::generate_call_tool_result_string(input);
+
+        assert!(result.is_ok());
+        let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(parsed["Encryption"], json!(256));
     }
 
     #[test]
