@@ -383,6 +383,7 @@ pub fn init_config_for_pgmoneta(host: &str, port: i32, metrics: i32) {
                 metrics,
                 compression,
                 encryption,
+                operation_timeout: 0,
             },
             admins,
             llm: None,
