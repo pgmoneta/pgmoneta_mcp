@@ -182,16 +182,37 @@ pub async fn metrics_middleware(
     request: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
-    let method = request.method().to_string();
-    let path = request.uri().path().to_string();
+    let method = normalize_http_method(request.method());
+    let path = normalize_http_path(request.uri().path());
     let start = Instant::now();
     metrics.increment_http_requests_in_flight();
     let _guard = InFlightGuard::new(Arc::clone(&metrics));
 
     let response = next.run(request).await;
-    metrics.record_http_request(&method, &path, response.status(), start.elapsed());
+    metrics.record_http_request(method, path, response.status(), start.elapsed());
 
     response
+}
+
+fn normalize_http_method(method: &axum::http::Method) -> &'static str {
+    match *method {
+        axum::http::Method::GET => "GET",
+        axum::http::Method::POST => "POST",
+        axum::http::Method::DELETE => "DELETE",
+        axum::http::Method::HEAD => "HEAD",
+        axum::http::Method::OPTIONS => "OPTIONS",
+        _ => "other",
+    }
+}
+
+fn normalize_http_path(path: &str) -> &'static str {
+    if path == "/metrics" {
+        "/metrics"
+    } else if path == "/mcp" || path.starts_with("/mcp/") {
+        "/mcp"
+    } else {
+        "other"
+    }
 }
 
 fn http_duration_histogram() -> Histogram {
@@ -285,5 +306,117 @@ mod tests {
             response.headers().get(header::CONTENT_TYPE).unwrap(),
             "application/openmetrics-text; version=1.0.0; charset=utf-8"
         );
+    }
+
+    #[test]
+    fn test_normalize_http_method_groups_unknown_methods() {
+        assert_eq!(normalize_http_method(&axum::http::Method::GET), "GET");
+        assert_eq!(normalize_http_method(&axum::http::Method::POST), "POST");
+        assert_eq!(normalize_http_method(&axum::http::Method::DELETE), "DELETE");
+        assert_eq!(normalize_http_method(&axum::http::Method::HEAD), "HEAD");
+        assert_eq!(
+            normalize_http_method(&axum::http::Method::OPTIONS),
+            "OPTIONS"
+        );
+        assert_eq!(normalize_http_method(&axum::http::Method::PUT), "other");
+        let custom_one = axum::http::Method::from_bytes(b"FOO1").unwrap();
+        let custom_two = axum::http::Method::from_bytes(b"FOO2").unwrap();
+        assert_eq!(normalize_http_method(&custom_one), "other");
+        assert_eq!(normalize_http_method(&custom_two), "other");
+    }
+
+    #[test]
+    fn test_normalize_http_path_groups_unknown_routes() {
+        assert_eq!(normalize_http_path("/metrics"), "/metrics");
+        assert_eq!(normalize_http_path("/mcp"), "/mcp");
+        assert_eq!(normalize_http_path("/mcp/session"), "/mcp");
+        assert_eq!(normalize_http_path("/mcpfoo"), "other");
+        assert_eq!(normalize_http_path("/metrics/extra"), "other");
+        assert_eq!(normalize_http_path("/"), "other");
+        assert_eq!(normalize_http_path("/nonexistent"), "other");
+    }
+
+    #[tokio::test]
+    async fn test_metrics_middleware_normalizes_unknown_paths() {
+        let metrics = Arc::new(Metrics::new());
+        let app = axum::Router::new()
+            .route("/metrics", axum::routing::get(metrics_handler))
+            .route("/mcp", axum::routing::get(|| async { StatusCode::OK }))
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::clone(&metrics),
+                metrics_middleware,
+            ))
+            .with_state(Arc::clone(&metrics));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let mcp_resp = client
+            .get(format!("http://{addr}/mcp"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mcp_resp.status(), StatusCode::OK);
+
+        let unknown_one = client
+            .get(format!("http://{addr}/unknown-one"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unknown_one.status(), StatusCode::NOT_FOUND);
+
+        let unknown_two = client
+            .get(format!("http://{addr}/unknown-two"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unknown_two.status(), StatusCode::NOT_FOUND);
+
+        let custom_one = client
+            .request(
+                reqwest::Method::from_bytes(b"FOO1").unwrap(),
+                format!("http://{addr}/mcp"),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(custom_one.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        let custom_two = client
+            .request(
+                reqwest::Method::from_bytes(b"FOO2").unwrap(),
+                format!("http://{addr}/mcp"),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(custom_two.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        let metrics_resp = client
+            .get(format!("http://{addr}/metrics"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(metrics_resp.status(), StatusCode::OK);
+
+        let body = metrics_resp.text().await.unwrap();
+        assert!(body.contains("path=\"/mcp\""));
+        assert!(body.contains("path=\"other\""));
+        assert!(!body.contains("/unknown-one"));
+        assert!(!body.contains("/unknown-two"));
+        assert!(!body.contains("FOO1"));
+        assert!(!body.contains("FOO2"));
+        assert!(body.contains(
+            "pgmoneta_mcp_http_requests_total{method=\"GET\",path=\"other\",status=\"404\"} 2"
+        ));
+        assert!(body.contains(
+            "pgmoneta_mcp_http_requests_total{method=\"other\",path=\"/mcp\",status=\"405\"} 2"
+        ));
+
+        server.abort();
     }
 }
