@@ -51,11 +51,11 @@ pub fn run_init() -> Result<()> {
     let llm = prompt_bool("configure llm section", false)?;
     let mut endpoint = String::new();
     let mut model = String::new();
-    let mut max_tool_calls = 0;
+    let mut max_tool_rounds = 0;
     if llm {
         endpoint = prompt_required("endpoint: ")?;
         model = prompt_required("model: ")?;
-        max_tool_calls = prompt_number("max tool calls", default_llm_max_tool_rounds())?;
+        max_tool_rounds = prompt_number("max tool rounds", default_llm_max_tool_rounds())?;
     }
 
     let mut mcp_section = vec![];
@@ -103,8 +103,8 @@ pub fn run_init() -> Result<()> {
         llm_section.push(format_key_value("endpoint", endpoint));
         llm_section.push(format_key_value("model", model));
 
-        if max_tool_calls != default_llm_max_tool_rounds() {
-            llm_section.push(format_key_value("max_tool_calls", max_tool_calls));
+        if max_tool_rounds != default_llm_max_tool_rounds() {
+            llm_section.push(format_key_value("max_tool_rounds", max_tool_rounds));
         }
     }
 
