@@ -16,9 +16,10 @@
 mod init;
 pub mod interactive;
 use anyhow::{Result, anyhow, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use interactive::run_interactive_router;
 use pgmoneta_mcp::mcp_client::McpClient;
+use pgmoneta_mcp::shell_completions;
 use pgmoneta_mcp::utils::SafeFileReader;
 use rmcp::model::{CallToolResult, Tool};
 use serde::Serialize;
@@ -38,6 +39,18 @@ pub struct Cli {
     #[arg(short = 'i', long)]
     /// Interactively create ~/.pgmoneta-mcp/pgmoneta-mcp-inspector.conf and exit.
     init: bool,
+
+    /// Print the shell completion script for SHELL (bash, zsh, fish or
+    /// powershell), or for the shell in $SHELL without one, and exit.
+    #[arg(
+        short = 's',
+        long = "shell-completions",
+        value_name = "SHELL",
+        num_args = 0..=1,
+        default_missing_value = "",
+        exclusive = true
+    )]
+    shell_completions: Option<String>,
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -119,6 +132,10 @@ pub enum OutputFormat {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Cli::parse();
+
+    if let Some(shell) = &args.shell_completions {
+        return shell_completions::print(Cli::command(), "pgmoneta-mcp-inspector", shell);
+    }
 
     if args.init {
         return init::run_init();

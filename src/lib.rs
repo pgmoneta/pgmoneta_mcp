@@ -26,6 +26,7 @@
 //! * **`compression`**: Handles data compression and decompression.
 //! * **`security`**: Handles master key management, AES encryption, and SCRAM authentication.
 //! * **`utils`**: Provides shared helper functions.
+//! * **`shell_completions`**: Prints the binaries' shell completion scripts.
 
 pub mod agent;
 pub mod compression;
@@ -39,5 +40,6 @@ pub mod config_input;
 pub mod logging;
 pub mod mcp_client;
 pub mod security;
+pub mod shell_completions;
 pub mod telemetry;
 pub mod utils;

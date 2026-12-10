@@ -27,6 +27,9 @@ OPTIONS
 -u, --users USERS
   Path to pgmoneta MCP users configuration file (default: /etc/pgmoneta-mcp/pgmoneta-mcp-users.conf)
 
+-s, --shell-completions [SHELL]
+  Print the shell completion script for SHELL (bash, zsh, fish or powershell), or for the shell in $SHELL without one, and exit
+
 -h, --help
   Print help
 
