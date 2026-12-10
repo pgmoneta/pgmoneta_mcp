@@ -163,6 +163,7 @@ impl PgmonetaHandler {
             "UsedSpace",
             "WorkspaceFreeSpace",
             "HotStandbySize",
+            "ServerSize",
         ];
         let hex_string_fields = [
             "CheckpointHiLSN",
@@ -360,6 +361,16 @@ mod tests {
         let translated = result.unwrap();
         assert_eq!(translated.get("BackupSize").unwrap(), "1.00 MB");
         assert_eq!(translated.get("Server").unwrap(), "test");
+    }
+
+    #[test]
+    fn test_translate_result_server_size() {
+        let input = r#"{"Outcome":"success","ServerSize":52428800}"#;
+        let result = PgmonetaHandler::generate_call_tool_result_string(input);
+
+        assert!(result.is_ok());
+        let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(parsed["ServerSize"], json!("50.00 MB"));
     }
 
     #[test]
