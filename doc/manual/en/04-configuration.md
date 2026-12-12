@@ -179,6 +179,8 @@ pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-users.conf user ls
 The encrypted values depend on the master key in
 `~/.pgmoneta-mcp/master.key`. The running `pgmoneta-mcp-server` process must use
 the same master key that was used when the users file was created or updated.
+On Unix systems, `pgmoneta-mcp-admin` (`user add`, `user edit`, and `user del`)
+creates and maintains `pgmoneta-mcp-users.conf` with `0600` permissions.
 
 ## Client configuration
 

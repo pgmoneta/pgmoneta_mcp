@@ -367,6 +367,9 @@ chmod 600 ~/.pgmoneta-mcp/master.key
 
 **User Management**
 
+On Unix systems, `pgmoneta-mcp-admin` (`user add`, `user edit`, and `user del`)
+creates and maintains the user configuration file with `0600` permissions.
+
 **Add a user**:
 
 ``` sh
