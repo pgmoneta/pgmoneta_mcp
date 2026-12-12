@@ -34,7 +34,9 @@ chmod 600 ~/.pgmoneta-mcp/master.key
 
 `pgmoneta-mcp-admin` uses `~/.pgmoneta-mcp/master.key` to encrypt passwords in
 `pgmoneta-mcp-users.conf`, and the running `pgmoneta-mcp-server` must be able to
-read that same file.
+read that same file. On Unix systems, `pgmoneta-mcp-admin` (`user add`,
+`user edit`, and `user del`) creates and maintains `pgmoneta-mcp-users.conf`
+with `0600` permissions.
 
 ## user add
 
