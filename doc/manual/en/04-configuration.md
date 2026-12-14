@@ -78,12 +78,17 @@ This section configures the MCP server process.
 | Property | Default | Unit | Required | Description |
 | :------- | :------ | :--- | :------- | :---------- |
 | `port` | `8000` | Int | No | The port the MCP server starts on |
-| `log_type` | `console` | String | No | The logging type: `console`, `file`, or `syslog` |
+| `log_type` | `console` | String | No | The logging type: `console`, `file`, or `syslog` (the Windows Event Log on Windows) |
 | `log_level` | `info` | String | No | The logging level, any of the strings `trace`, `debug`, `info`, `warn`, and `error` |
 | `log_path` | `pgmoneta_mcp.log` | String | No | The log file location |
 | `log_line_prefix` | `%Y-%m-%d %H:%M:%S` | String | No | Timestamp format used by the logger |
 | `log_mode` | `append` | String | No | Append to or create the log file, any of the strings `append` or `create` |
 | `log_rotation_age` | `0` | String | No | The time after which log file rotation is triggered when `log_type = file` and `log_mode = append` |
+
+On Windows, `log_type = syslog` writes to the Application event log under the
+`pgmoneta-mcp` source. The first run must be as Administrator so the source can be
+registered; without that the server logs to stderr instead. The entries can be
+viewed in Event Viewer under Windows Logs > Application.
 
 The server bind address is fixed at `0.0.0.0` in the current implementation.
 There is no `[pgmoneta_mcp].host` setting. The MCP endpoint is available at:

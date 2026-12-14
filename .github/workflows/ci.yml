@@ -46,6 +46,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build on Windows
         run: cargo +stable build --locked
+      - name: Run logging tests on Windows
+        run: cargo +stable test --locked --lib logging
 
   unit-test:
     runs-on: ubuntu-latest

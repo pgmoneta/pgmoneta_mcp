@@ -2250,7 +2250,9 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "treelog",
+ "windows-sys 0.59.0",
  "winlog2",
+ "winresource",
  "zeroize",
  "zstd",
 ]

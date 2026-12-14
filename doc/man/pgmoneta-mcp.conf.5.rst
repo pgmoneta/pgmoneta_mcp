@@ -27,7 +27,7 @@ port
   The port the MCP server starts on. Default is 8000.
 
 log_type
-  The logging type (console, file, syslog). Default is console.
+  The logging type (console, file, syslog). On Windows, syslog writes to the Application event log. Default is console.
 
 log_level
   The logging level, any of the strings ``trace``, ``debug``, ``info``, ``warn`` and ``error``. Default is info.

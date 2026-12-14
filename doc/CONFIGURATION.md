@@ -14,7 +14,7 @@ The other section, called `[pgmoneta]`, is where you configure connection with `
 | Property | Default | Unit | Required | Description |
 | :------- | :------ | :--- | :------- | :---------- |
 | port | 8000 | Int | No | The port MCP server starts on |
-| log_type | console | String | No | The logging type (console, file, syslog) |
+| log_type | console | String | No | The logging type (console, file, syslog). On Windows, syslog writes to the Application event log |
 | log_level | info | String | No | The logging level, any of the strings `trace`, `debug`, `info`, `warn` and `error`|
 | log_path | pgmoneta_mcp.log | String | No | The log file location |
 | log_line_prefix | %Y-%m-%d %H:%M:%S | String | No | The timestamp format used by the logger |
