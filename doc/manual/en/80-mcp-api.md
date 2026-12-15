@@ -767,7 +767,7 @@ path = /tmp/pgmoneta-mcp.log
 admin = <encrypted_password_base64>
 ```
 
-See [CONFIGURATION.md](../CONFIGURATION.md) for complete details.
+See [CONFIGURATION.md](../../CONFIGURATION.md) for complete details.
 
 **Usage Example**
 

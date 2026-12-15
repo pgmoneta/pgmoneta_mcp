@@ -159,7 +159,7 @@ Create a client configuration file called `pgmoneta-mcp-client.conf`:
 
 ``` ini
 [pgmoneta_mcp_client]
-url = http://localhost:6432/mcp
+url = http://localhost:8000/mcp
 timeout = 30
 model = gemma
 
@@ -562,7 +562,7 @@ Feel free to
 
 All contributions are most welcome!
 
-Please, consult our [Code of Conduct](../CODE_OF_CONDUCT.md) policies for
+Please, consult our [Code of Conduct](../../../CODE_OF_CONDUCT.md) policies for
 interacting in our community.
 
 Consider giving the project a

@@ -104,7 +104,7 @@ your latest backup info!
 The native client communicates through the OpenAI API. The documented local
 server is `orangu-server`.
 
-See [LOCAL_LLM.md](../LOCAL_LLM.md) for installation and configuration instructions.
+See [LOCAL_LLM.md](LOCAL_LLM.md) for installation and configuration instructions.
 
 ## Closing
 
