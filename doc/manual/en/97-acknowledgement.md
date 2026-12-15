@@ -35,6 +35,7 @@ Shivam Gayan <shivamgayan13@gmail.com>
 Haoran Zhang <andrewzhr9911@gmail.com>
 Jesper Pedersen <jesperpedersen.db@gmail.com>
 Adnan Khan <adnan.kriaz@gmail.com>
+R Sai Pranav <rajasaipranav0@gmail.com>
 ```
 
 ## Contributing
