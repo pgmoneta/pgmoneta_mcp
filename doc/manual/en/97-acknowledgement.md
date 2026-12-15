@@ -32,6 +32,7 @@ Shahmeer Abdullah <shahmeerabdullah83@gmail.com>
 ```
 Haoran Zhang <andrewzhr9911@gmail.com>
 Jesper Pedersen <jesperpedersen.db@gmail.com>
+R Sai Pranav <rajasaipranav0@gmail.com>
 ```
 
 ## Contributing
