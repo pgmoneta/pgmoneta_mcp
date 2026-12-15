@@ -29,7 +29,7 @@ The OpenAI API is now available at `http://localhost:8100/v1`.
 
 ``` ini
 [pgmoneta_mcp_client]
-url = http://localhost:6432/mcp
+url = http://localhost:8000/mcp
 timeout = 30
 model = gemma
 
