@@ -90,7 +90,7 @@ jobs:
     env:
       TEST_PG_VERSION: ${{ matrix.postgresql }}
     container:
-      image: docker.io/rockylinux/rockylinux:10
+      image: quay.io/rockylinux/rockylinux:10
       options: --privileged -v /var/run/docker.sock:/var/run/docker.sock
     steps:
     - uses: actions/checkout@v4
