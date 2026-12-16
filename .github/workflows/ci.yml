@@ -39,6 +39,14 @@ jobs:
       with:
         command: check
 
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build on Windows
+        run: cargo +stable build --locked
+
   unit-test:
     runs-on: ubuntu-latest
     steps:
