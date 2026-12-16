@@ -473,7 +473,7 @@ ci_install_pgmoneta_from_main() {
 
     mkdir -p "$repo_dir/build"
     pushd "$repo_dir/build" >/dev/null
-    cmake -DDOCS=false -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr ..
+    cmake -DBUILD_TESTING=OFF -DDOCS=false -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr ..
     make -j"$(nproc)"
     make install
     popd >/dev/null
