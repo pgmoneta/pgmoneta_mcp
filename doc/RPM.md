@@ -116,13 +116,16 @@ After installing the RPM, perform the following steps to get pgmoneta-mcp runnin
 
 ### 1. Copy the master key
 
-The MCP admin tool encrypts user passwords with `~/.pgmoneta-mcp/master.key`.
-Copy the pgmoneta master key before creating the MCP users file:
+The MCP service runs as the `pgmoneta` user (`User=pgmoneta`) and decrypts user passwords using `/home/pgmoneta/.pgmoneta-mcp/master.key`.
 
-```
-mkdir -p ~/.pgmoneta-mcp
-cp ~/.pgmoneta/master.key ~/.pgmoneta-mcp/master.key
-chmod 600 ~/.pgmoneta-mcp/master.key
+Because `/etc/pgmoneta-mcp/` is `root`-owned (`0755`), `pgmoneta-mcp-admin` must be run as `root` (via `sudo`) so it can create a temporary file in `/etc/pgmoneta-mcp/` for atomic replacement. When run as `root`, `pgmoneta-mcp-admin` reads `/root/.pgmoneta-mcp/master.key`. Install the same `master.key` (copied from `pgmoneta`'s `~/.pgmoneta/master.key`) for both accounts:
+
+```sh
+sudo install -d -m 0700 -o pgmoneta -g pgmoneta /home/pgmoneta/.pgmoneta-mcp
+sudo install -m 0600 -o pgmoneta -g pgmoneta /home/pgmoneta/.pgmoneta/master.key /home/pgmoneta/.pgmoneta-mcp/master.key
+
+sudo install -d -m 0700 -o root -g root /root/.pgmoneta-mcp
+sudo install -m 0600 -o root -g root /home/pgmoneta/.pgmoneta/master.key /root/.pgmoneta-mcp/master.key
 ```
 
 ### 2. Add a user
@@ -137,12 +140,13 @@ sudo rm /etc/pgmoneta-mcp/pgmoneta-mcp-users.conf
 Then add a user that matches the user configured in your pgmoneta server. The user and password
 must match the ones registered with pgmoneta via `pgmoneta-admin`.
 
-```
-pgmoneta-mcp-admin user -U <username> -f /etc/pgmoneta-mcp/pgmoneta-mcp-users.conf add -P <password>
+```sh
+sudo pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-users.conf -U <username> -P <password> user add
+sudo chown pgmoneta:pgmoneta /etc/pgmoneta-mcp/pgmoneta-mcp-users.conf
 ```
 
-This creates the user configuration file with the required `[pgmoneta-mcp-users]` section. You can run this
-command again to update an existing user's password.
+This creates the user configuration file with `0600` permissions and `pgmoneta:pgmoneta` ownership so `pgmoneta-mcp.service` can read it.
+When you run `sudo pgmoneta-mcp-admin` again to add, edit, or remove users on an existing `/etc/pgmoneta-mcp/pgmoneta-mcp-users.conf`, it preserves the existing `pgmoneta:pgmoneta` ownership automatically.
 
 ### 3. Configure the server
 
