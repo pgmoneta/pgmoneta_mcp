@@ -46,12 +46,11 @@ impl McpClient {
         })
     }
 
-    /// Lists all available tools from the MCP server
+    /// Lists all tools within one timeout across every page.
     pub async fn list_tools(&self) -> anyhow::Result<Vec<Tool>> {
-        let result = timeout(self.timeout, self.session.list_tools(None))
+        Ok(timeout(self.timeout, self.session.list_all_tools())
             .await
-            .map_err(|_| anyhow::anyhow!("list_tools timed out"))??;
-        Ok(result.tools)
+            .map_err(|_| anyhow::anyhow!("list_tools timed out"))??)
     }
 
     /// Calls a specific tool with the provided arguments
@@ -97,6 +96,76 @@ impl McpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rmcp::model::{ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig};
+    use rmcp::service::RequestContext;
+    use rmcp::{ErrorData, RoleServer, ServerHandler};
+
+    struct TwoPageServer {
+        page_delay: Duration,
+    }
+
+    impl ServerHandler for TwoPageServer {
+        fn get_info(&self) -> ServerConfig {
+            ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        }
+
+        async fn list_tools(
+            &self,
+            request: Option<PaginatedRequestParams>,
+            _context: RequestContext<RoleServer>,
+        ) -> Result<ListToolsResult, ErrorData> {
+            tokio::time::sleep(self.page_delay).await;
+            let (name, next_cursor) = match request.and_then(|params| params.cursor).as_deref() {
+                None => ("first_tool", Some("page-2".to_string())),
+                Some("page-2") => ("second_tool", None),
+                Some(_) => return Err(ErrorData::invalid_params("Unknown cursor", None)),
+            };
+            let tool = Tool::new(
+                name,
+                "Test tool",
+                serde_json::Map::from_iter([("type".into(), "object".into())]),
+            );
+            let mut page = ListToolsResult::with_all_items(vec![tool]);
+            page.next_cursor = next_cursor;
+            Ok(page)
+        }
+    }
+
+    async fn connect_to_two_page_server(page_delay: Duration) -> McpClient {
+        let (server_io, client_io) = tokio::io::duplex(4096);
+        tokio::spawn(async move {
+            TwoPageServer { page_delay }
+                .serve(server_io)
+                .await
+                .unwrap()
+                .waiting()
+                .await
+                .unwrap();
+        });
+        McpClient {
+            session: ().serve(client_io).await.unwrap(),
+            timeout: Duration::from_secs(1),
+            url: String::new(),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_list_tools_returns_both_pages() {
+        let client = connect_to_two_page_server(Duration::ZERO).await;
+        let tools = client.list_tools().await.unwrap();
+        let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
+        assert_eq!(names, ["first_tool", "second_tool"]);
+        client.cleanup().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_list_tools_shares_timeout_across_pages() {
+        // Each page fits within the one-second budget on its own.
+        let client = connect_to_two_page_server(Duration::from_millis(600)).await;
+        let error = client.list_tools().await.unwrap_err();
+        assert_eq!(error.to_string(), "list_tools timed out");
+        client.cleanup().await.unwrap();
+    }
 
     #[tokio::test]
     async fn test_connect_scenarios() {
