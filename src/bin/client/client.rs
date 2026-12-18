@@ -17,13 +17,14 @@ mod init;
 mod markdown;
 mod natural;
 use anyhow::{Context, Result, anyhow, bail};
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use inquire::{Confirm, InquireError, Select};
 use pgmoneta_mcp::configuration::{self, LlmConfiguration};
 use pgmoneta_mcp::llm::{
     ChatMessage, LlmClient, LlmResponse, OpenAiClient, ToolDefinition, mcp_tools_to_llm_schema,
 };
 use pgmoneta_mcp::mcp_client::McpClient;
+use pgmoneta_mcp::shell_completions;
 use rmcp::model::{CallToolResult, Tool};
 use rustyline::completion::{Completer, Pair};
 use rustyline::error::ReadlineError;
@@ -160,6 +161,18 @@ struct Args {
     /// Interactively create ~/.pgmoneta-mcp/pgmoneta-mcp-client.conf and exit.
     #[arg(short = 'i', long)]
     init: bool,
+
+    /// Print the shell completion script for SHELL (bash, zsh, fish or
+    /// powershell), or for the shell in $SHELL without one, and exit.
+    #[arg(
+        short = 's',
+        long = "shell-completions",
+        value_name = "SHELL",
+        num_args = 0..=1,
+        default_missing_value = "",
+        exclusive = true
+    )]
+    shell_completions: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -492,6 +505,9 @@ impl Helper for ClientHelper {}
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(shell) = &args.shell_completions {
+        return shell_completions::print(Args::command(), "pgmoneta-mcp-client", shell);
+    }
     if args.init {
         return init::run_init();
     }
