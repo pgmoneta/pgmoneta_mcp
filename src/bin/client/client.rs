@@ -43,7 +43,7 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -737,7 +737,20 @@ fn run_repl(
     let mut editor = ClientEditor::new().context("Failed to initialize line editor")?;
     editor.set_helper(Some(ClientHelper::new(llm_names.to_vec(), use_color())));
     configure_key_bindings(&mut editor);
-    initialize_history(&mut editor)?;
+    editor
+        .history_mut()
+        .set_max_len(HISTORY_MAX_ENTRIES)
+        .map_err(|e| anyhow!("Failed to configure history length: {e}"))?;
+    let mut history_path = match history_path().and_then(|path| {
+        initialize_history(&mut editor, &path)?;
+        Ok(path)
+    }) {
+        Ok(path) => Some(path),
+        Err(error) => {
+            warn_history_unavailable(&error);
+            None
+        }
+    };
     let mut mode = ClientMode::User;
     let available_models = llm_name_set(llm_names);
     let mut current_client_url = repl_configuration.url.to_string();
@@ -757,7 +770,9 @@ fn run_repl(
                 editor
                     .add_history_entry(history_line)
                     .map_err(|e| anyhow!("Failed to add history entry: {}", e))?;
-                save_history(&mut editor)?;
+                if let Err(error) = persist_history(&mut editor, &mut history_path) {
+                    warn_history_unavailable(&error);
+                }
                 let line = line.trim();
                 if is_comment_input(line) {
                     continue;
@@ -1102,45 +1117,48 @@ fn configure_key_bindings(editor: &mut ClientEditor) {
     }
 }
 
-fn initialize_history(editor: &mut ClientEditor) -> Result<()> {
-    editor
-        .history_mut()
-        .set_max_len(HISTORY_MAX_ENTRIES)
-        .map_err(|e| anyhow!("Failed to configure history length: {}", e))?;
-
-    let history_path = history_path()?;
-    if let Some(parent) = history_path.parent() {
-        fs::create_dir_all(parent).with_context(|| {
-            format!("Failed to create history directory '{}'", parent.display())
-        })?;
-    }
-    if history_path.exists() {
-        editor.load_history(&history_path).map_err(|e| {
+fn initialize_history(editor: &mut ClientEditor, history_path: &Path) -> Result<()> {
+    if history_path
+        .try_exists()
+        .with_context(|| format!("Failed to access history at '{}'", history_path.display()))?
+    {
+        editor.load_history(history_path).map_err(|e| {
             anyhow!(
-                "Failed to load history from '{}': {}",
-                history_path.display(),
-                e
+                "Failed to load history from '{}': {e}",
+                history_path.display()
             )
         })?;
         editor
             .history_mut()
             .set_max_len(HISTORY_MAX_ENTRIES)
-            .map_err(|e| anyhow!("Failed to trim loaded history: {}", e))?;
+            .map_err(|e| anyhow!("Failed to trim loaded history: {e}"))?;
     }
-    save_history(editor)?;
+    save_history(editor, history_path)
+}
 
+/// Stop writing history for this session after the first failure.
+fn persist_history(editor: &mut ClientEditor, history_path: &mut Option<PathBuf>) -> Result<()> {
+    if let Some(path) = history_path.as_deref()
+        && let Err(error) = save_history(editor, path)
+    {
+        *history_path = None;
+        return Err(error);
+    }
     Ok(())
 }
 
-fn save_history(editor: &mut ClientEditor) -> Result<()> {
-    let history_path = history_path()?;
+fn warn_history_unavailable(error: &anyhow::Error) {
+    eprintln!("Warning: Command history will stay in memory for this session. {error:#}");
+}
+
+fn save_history(editor: &mut ClientEditor, history_path: &Path) -> Result<()> {
     if let Some(parent) = history_path.parent() {
         fs::create_dir_all(parent).with_context(|| {
             format!("Failed to create history directory '{}'", parent.display())
         })?;
     }
 
-    editor.save_history(&history_path).map_err(|e| {
+    editor.save_history(history_path).map_err(|e| {
         anyhow!(
             "Failed to save history to '{}': {}",
             history_path.display(),
@@ -3064,6 +3082,18 @@ mod tests {
             ),
             "Shutdown the pgmoneta server. Note: After pgmoneta is shut down, subsequent backup-related tool calls will fail until pgmoneta is restarted."
         );
+    }
+
+    #[test]
+    fn test_unavailable_history_file_leaves_editor_usable() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("history");
+        fs::create_dir(&path).unwrap();
+        let mut editor = ClientEditor::new().unwrap();
+
+        assert!(initialize_history(&mut editor, &path).is_err());
+        editor.add_history_entry("/help").unwrap();
+        assert_eq!(editor.history().len(), 1);
     }
 
     #[test]
