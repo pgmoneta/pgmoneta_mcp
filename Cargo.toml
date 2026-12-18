@@ -83,6 +83,7 @@ winlog2 = "0.3.2"
 log = "0.4.35"
 
 [dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }
 tempfile = "3.27.0"
 testcontainers = "0.28.0"
 
