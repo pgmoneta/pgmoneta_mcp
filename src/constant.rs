@@ -100,6 +100,8 @@ impl Command {
     pub const PROGRESS: u32 = 25;
     /// Command to query, list, and remove async jobs.
     pub const JOB: u32 = 26;
+    /// Command to inspect recent archived WAL records.
+    pub const WALINFO: u32 = 27;
     /// Command to list remote S3 objects.
     pub const S3_LS: u32 = 200;
     /// Command to restore a backup from S3.
@@ -142,6 +144,7 @@ impl Command {
             Self::MODE => Ok("mode"),
             Self::PROGRESS => Ok("progress"),
             Self::JOB => Ok("job"),
+            Self::WALINFO => Ok("walinfo"),
             Self::S3_LS => Ok("s3 ls"),
             Self::S3_RESTORE => Ok("s3 restore"),
             Self::S3_DELETE => Ok("s3 delete"),
@@ -446,6 +449,10 @@ impl ManagementError {
     pub const MANAGEMENT_ERROR_PROGRESS_NOFORK: u32 = 3001;
     pub const MANAGEMENT_ERROR_PROGRESS_NETWORK: u32 = 3002;
     pub const MANAGEMENT_ERROR_PROGRESS_ERROR: u32 = 3003;
+    pub const MANAGEMENT_ERROR_WALINFO_NOSERVER: u32 = 4000;
+    pub const MANAGEMENT_ERROR_WALINFO_NOFORK: u32 = 4001;
+    pub const MANAGEMENT_ERROR_WALINFO_READ: u32 = 4002;
+    pub const MANAGEMENT_ERROR_WALINFO_NETWORK: u32 = 4003;
 
     pub const MANAGEMENT_ERROR_RESTORE_S3_NOSERVER: u32 = 3100;
     pub const MANAGEMENT_ERROR_RESTORE_S3_NOFORK: u32 = 3101;
@@ -686,6 +693,10 @@ impl ManagementError {
             Self::MANAGEMENT_ERROR_PROGRESS_NOFORK => "Progress: no fork",
             Self::MANAGEMENT_ERROR_PROGRESS_NETWORK => "Progress: network error",
             Self::MANAGEMENT_ERROR_PROGRESS_ERROR => "Progress: error",
+            Self::MANAGEMENT_ERROR_WALINFO_NOSERVER => "WAL information: server not found",
+            Self::MANAGEMENT_ERROR_WALINFO_NOFORK => "WAL information: could not start a worker",
+            Self::MANAGEMENT_ERROR_WALINFO_READ => "WAL information: could not read the archive",
+            Self::MANAGEMENT_ERROR_WALINFO_NETWORK => "WAL information: network error",
 
             Self::MANAGEMENT_ERROR_RESTORE_S3_NOSERVER => "S3 restore: server not found",
             Self::MANAGEMENT_ERROR_RESTORE_S3_NOFORK => "S3 restore: failed to fork process",
