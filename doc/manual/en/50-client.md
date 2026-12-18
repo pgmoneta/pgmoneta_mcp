@@ -222,8 +222,12 @@ History is stored in:
 ~/.pgmoneta-mcp/pgmoneta-mcp-client.history
 ```
 
-The client keeps the latest 1000 history entries. Press Ctrl+C once to show
-`Press Ctrl+c again to quit`; press Ctrl+C again within 2 seconds to exit.
+The client keeps the latest 1000 history entries. If the history file is
+unavailable, the client warns once and keeps history in memory for the rest
+of the session.
+
+Press Ctrl+C once to show `Press Ctrl+c again to quit`. Press Ctrl+C again
+within 2 seconds to exit.
 
 ## Colour
 
