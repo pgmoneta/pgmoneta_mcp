@@ -1209,14 +1209,14 @@ fn format_tool_result(result: &CallToolResult) -> Result<String> {
 fn format_tool_result_developer(result: &CallToolResult) -> Result<String> {
     if let Some(structured) = &result.structured_content {
         return format_pretty_json(
-            &normalize_json_value(structured.clone()),
+            &decode_outer_json_strings(structured.clone()),
             "structured response",
         );
     }
 
     if let Some(text) = extract_text_content(result) {
         return match serde_json::from_str::<Value>(&text) {
-            Ok(value) => format_pretty_json(&normalize_json_value(value), "JSON response"),
+            Ok(value) => format_pretty_json(&decode_outer_json_strings(value), "JSON response"),
             Err(_) => Ok(text),
         };
     }
@@ -1310,7 +1310,7 @@ fn metric_sample_value(sample: &str) -> Option<&str> {
 }
 
 fn format_json_value(value: Value, _label: &str) -> Result<String> {
-    let value = normalize_json_value(value);
+    let value = decode_outer_json_strings(value);
     let value = compress_for_llm(value);
     Ok(serde_json::to_string(&value)?)
 }
@@ -1337,22 +1337,15 @@ fn compress_for_llm(value: Value) -> Value {
     Value::Object(map)
 }
 
-fn normalize_json_value(value: Value) -> Value {
-    match value {
-        Value::String(text) => match serde_json::from_str::<Value>(&text) {
-            Ok(parsed) => normalize_json_value(parsed),
-            Err(_) => Value::String(text),
-        },
-        Value::Array(values) => {
-            Value::Array(values.into_iter().map(normalize_json_value).collect())
-        }
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(key, value)| (key, normalize_json_value(value)))
-                .collect(),
-        ),
-        primitive => primitive,
+fn decode_outer_json_strings(mut value: Value) -> Value {
+    // Decode response wrappers without interpreting strings inside the payload.
+    while let Value::String(text) = &value {
+        let Ok(decoded) = serde_json::from_str::<Value>(text) else {
+            break;
+        };
+        value = decoded;
     }
+    value
 }
 
 fn format_pretty_json<T: Serialize>(value: &T, label: &str) -> Result<String> {
@@ -3638,7 +3631,7 @@ mod tests {
                     "Command": "backup"
                 },
                 "Response": {
-                    "Backup": 20260725202010,
+                    "Backup": "20260725202010",
                     "BackupSize": "1.25 MB",
                     "Incremental": true,
                     "IncrementalParent": "20260725201041",
@@ -3654,7 +3647,7 @@ mod tests {
 
         assert_eq!(
             format_tool_result(&result).unwrap(),
-            r#"{"Response":{"Backup":20260725202010,"BackupSize":"1.25 MB","Incremental":true,"IncrementalParent":20260725201041,"MajorVersion":18,"MinorVersion":1,"RestoreSize":"6.20 MB","Server":"primary","ServerVersion":"0.22.0","Valid":1}}"#
+            r#"{"Response":{"Backup":"20260725202010","BackupSize":"1.25 MB","Incremental":true,"IncrementalParent":"20260725201041","MajorVersion":18,"MinorVersion":1,"RestoreSize":"6.20 MB","Server":"primary","ServerVersion":"0.22.0","Valid":1}}"#
         );
     }
 
@@ -3733,6 +3726,33 @@ mod tests {
             format_metric_tool_result_developer(&result).unwrap(),
             r#"pgmoneta_version{version="0.22.0"} 1"#
         );
+    }
+
+    #[test]
+    fn test_format_tool_result_preserves_nested_json_strings() {
+        let expected = json!({
+            "Response": {
+                "Server": "123",
+                "Comments": "true",
+                "Fields": ["null", "[]", {"Value": "{\"key\":1}"}],
+                "Count": 42,
+                "Active": true
+            }
+        });
+        let results = [
+            CallToolResult::structured(expected.clone()),
+            CallToolResult::success(vec![ContentBlock::text(expected.to_string())]),
+            CallToolResult::success(vec![ContentBlock::text(
+                json!(expected.to_string()).to_string(),
+            )]),
+        ];
+
+        for result in &results {
+            let user = format_tool_result(result).unwrap();
+            let developer = format_tool_result_developer(result).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&user).unwrap(), expected);
+            assert_eq!(serde_json::from_str::<Value>(&developer).unwrap(), expected);
+        }
     }
 
     #[test]
