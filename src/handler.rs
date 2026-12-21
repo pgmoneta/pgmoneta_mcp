@@ -416,12 +416,33 @@ mod tests {
 
     #[test]
     fn test_translate_result_preserves_unknown_compression_enum() {
-        let input = r#"{"Outcome":"success","Compression":18}"#;
+        // 0x18 has the client bit set but no algorithm 8.
+        let input = r#"{"Outcome":"success","Compression":24}"#;
         let result = PgmonetaHandler::generate_call_tool_result_string(input);
 
         assert!(result.is_ok());
         let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
-        assert_eq!(parsed["Compression"], json!(18));
+        assert_eq!(parsed["Compression"], json!(24));
+    }
+
+    #[test]
+    fn test_translate_result_translates_bitmask_compression_enum() {
+        // pgmoneta 0.21+ codes: 0x12 client zstd (the default), 0x11 client gzip,
+        // 0x14 client bzip2, 0x22 server zstd, 0x23 server lz4.
+        for (code, expected) in [
+            (0x12, "zstd"),
+            (0x11, "gzip"),
+            (0x14, "bzip2"),
+            (0x22, "server-side zstd"),
+            (0x23, "server-side lz4"),
+        ] {
+            let input = format!(r#"{{"Outcome":"success","Compression":{code}}}"#);
+            let result = PgmonetaHandler::generate_call_tool_result_string(&input);
+
+            assert!(result.is_ok());
+            let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+            assert_eq!(parsed["Compression"], json!(expected), "code {code}");
+        }
     }
 
     #[test]
@@ -478,7 +499,10 @@ mod tests {
             parsed["Response"]["Backups"][0]["IncrementalParent"],
             Value::Null
         );
-        assert_eq!(parsed["Response"]["Backups"][0]["Compression"], json!(18));
+        assert_eq!(
+            parsed["Response"]["Backups"][0]["Compression"],
+            json!("zstd")
+        );
     }
 
     #[test]
