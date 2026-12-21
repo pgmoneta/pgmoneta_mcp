@@ -203,7 +203,20 @@ impl Compression {
     /// Server-side LZ4 compression.
     pub const SERVER_LZ4: u8 = 7;
 
+    /// Bit set on a backup compression code when pgmoneta compresses on the client side.
+    pub const TYPE_CLIENT: u8 = 0x10;
+    /// Bit set on a backup compression code when PostgreSQL compresses on the server side.
+    pub const TYPE_SERVER: u8 = 0x20;
+    /// Bits that hold the client or server type of a backup compression code.
+    const TYPE_MASK: u8 = 0x30;
+    /// Bits that hold the algorithm of a backup compression code.
+    const ALGORITHM_MASK: u8 = 0x0F;
+
     /// Translates a numeric compression code into its string representation.
+    ///
+    /// Since pgmoneta 0.21 the code of a backup is a bit field: the algorithm is in
+    /// the low 4 bits and `TYPE_CLIENT` or `TYPE_SERVER` says where it was compressed,
+    /// so client side zstd is `0x12`. Codes without a type bit use the older table.
     ///
     /// # Arguments
     /// * `compression` - The `u8` code representing a compression algorithm.
@@ -211,16 +224,33 @@ impl Compression {
     /// # Returns
     /// Returns the string literal for the algorithm, or an error if the code is unrecognized.
     pub fn translate_compression_enum(compression: u8) -> anyhow::Result<&'static str> {
-        match compression {
-            Self::NONE => Ok("none"),
-            Self::GZIP => Ok("gzip"),
-            Self::ZSTD => Ok("zstd"),
-            Self::LZ4 => Ok("lz4"),
-            Self::BZIP2 => Ok("bzip2"),
-            Self::SERVER_GZIP => Ok("server-side gzip"),
-            Self::SERVER_ZSTD => Ok("server-side zstd"),
-            Self::SERVER_LZ4 => Ok("server-side lz4"),
-            default => Err(anyhow!("Unrecognized compression enum: {default}")),
+        let algorithm = compression & Self::ALGORITHM_MASK;
+        match compression & Self::TYPE_MASK {
+            Self::TYPE_CLIENT => match algorithm {
+                Self::GZIP => Ok("gzip"),
+                Self::ZSTD => Ok("zstd"),
+                Self::LZ4 => Ok("lz4"),
+                Self::BZIP2 => Ok("bzip2"),
+                _ => Err(anyhow!("Unrecognized compression enum: {compression}")),
+            },
+            Self::TYPE_SERVER => match algorithm {
+                Self::GZIP => Ok("server-side gzip"),
+                Self::ZSTD => Ok("server-side zstd"),
+                Self::LZ4 => Ok("server-side lz4"),
+                _ => Err(anyhow!("Unrecognized compression enum: {compression}")),
+            },
+            0 => match compression {
+                Self::NONE => Ok("none"),
+                Self::GZIP => Ok("gzip"),
+                Self::ZSTD => Ok("zstd"),
+                Self::LZ4 => Ok("lz4"),
+                Self::BZIP2 => Ok("bzip2"),
+                Self::SERVER_GZIP => Ok("server-side gzip"),
+                Self::SERVER_ZSTD => Ok("server-side zstd"),
+                Self::SERVER_LZ4 => Ok("server-side lz4"),
+                _ => Err(anyhow!("Unrecognized compression enum: {compression}")),
+            },
+            _ => Err(anyhow!("Unrecognized compression enum: {compression}")),
         }
     }
 }
