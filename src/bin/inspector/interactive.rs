@@ -196,10 +196,12 @@ impl PageTool {
         schema: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<Option<HashMap<String, serde_json::Value>>> {
         let mut args = HashMap::new();
-        let props = schema
-            .get("properties")
-            .and_then(|v| v.as_object())
-            .ok_or_else(|| anyhow!("Tool schema missing properties"))?;
+        let Some(properties) = schema.get("properties") else {
+            return Ok(Some(args));
+        };
+        let props = properties
+            .as_object()
+            .ok_or_else(|| anyhow!("Tool schema properties must be an object"))?;
 
         for (prop_name, prop_schema) in props {
             let (_, _, prompt) = Self::extract_property_info(prop_name, prop_schema);
@@ -261,19 +263,26 @@ mod tests {
     }
 
     #[test]
-    fn test_build_calltool_args_scenarios() {
-        // Test missing properties
-        let schema_missing: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
-        let result_missing = PageTool::build_calltool_args(&schema_missing);
-        assert!(result_missing.is_err());
-        assert!(format!("{:?}", result_missing.unwrap_err()).contains("missing properties"));
-
-        // Test empty properties
-        let mut schema_empty = serde_json::Map::new();
-        schema_empty.insert("properties".to_string(), json!({}));
-        let result_empty = PageTool::build_calltool_args(&schema_empty);
-        assert!(result_empty.is_ok());
-        let args = result_empty.unwrap().unwrap();
+    fn test_build_calltool_args_with_missing_properties() {
+        let schema = json!({"type": "object", "additionalProperties": false});
+        let args = PageTool::build_calltool_args(schema.as_object().unwrap())
+            .unwrap()
+            .unwrap();
         assert!(args.is_empty());
+    }
+
+    #[test]
+    fn test_build_calltool_args_with_empty_properties() {
+        let schema = json!({"type": "object", "properties": {}});
+        let args = PageTool::build_calltool_args(schema.as_object().unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(args.is_empty());
+    }
+
+    #[test]
+    fn test_build_calltool_args_rejects_non_object_properties() {
+        let schema = json!({"type": "object", "properties": []});
+        assert!(PageTool::build_calltool_args(schema.as_object().unwrap()).is_err());
     }
 }
