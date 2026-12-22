@@ -15,6 +15,7 @@
 
 pub mod annotate;
 pub mod archive;
+pub mod azure;
 pub mod backup;
 pub mod clear;
 pub mod compression;
@@ -127,6 +128,7 @@ impl PgmonetaHandler {
             .with_async_tool::<s3::S3DeleteTool>()
             .with_async_tool::<s3::S3LsTool>()
             .with_async_tool::<s3::S3RestoreTool>()
+            .with_async_tool::<azure::AzureLsTool>()
     }
 }
 
@@ -178,7 +180,7 @@ impl PgmonetaHandler {
             "EndHiLSN",
             "EndLoLSN",
         ];
-        let object_arr_fields = ["Backups", "S3Objects"];
+        let object_arr_fields = ["Backups", "S3Objects", "AzureObjects"];
         let compression_field = "Compression";
         let encryption_field = "Encryption";
         let command_field = "Command";
@@ -402,6 +404,16 @@ mod tests {
     }
 
     #[test]
+    fn test_translate_result_empty_azure_objects_is_an_array() {
+        let input =
+            r#"{"Outcome":{"Status":true},"Response":{"AzureObjects":{},"Server":"primary"}}"#;
+        let result = PgmonetaHandler::generate_call_tool_result_string(input);
+
+        let parsed: Map<String, Value> = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(parsed["Response"]["AzureObjects"], json!([]));
+    }
+
+    #[test]
     fn test_translate_result_keeps_postgresql_versions() {
         let input = r#"{"Outcome":{"Status":true},"Response":{"MajorVersion":19,"MinorVersion":0,"ServerVersion":"0.22.0","Backups":[{"Backup":"20261205101010","MajorVersion":15,"MinorVersion":14}]}}"#;
         let result = PgmonetaHandler::generate_call_tool_result_string(input);
@@ -554,6 +566,7 @@ mod tests {
             "job_list_server",
             "job_list_status",
             "s3_ls",
+            "azure_ls",
         ] {
             assert_eq!(annotations(name).read_only_hint, Some(true), "{name}");
         }
