@@ -23,7 +23,7 @@ use pgmoneta_mcp::configuration::{self, LlmConfiguration};
 use pgmoneta_mcp::llm::{
     ChatMessage, LlmClient, LlmResponse, OpenAiClient, ToolDefinition, mcp_tools_to_llm_schema,
 };
-use pgmoneta_mcp::mcp_client::McpClient;
+use pgmoneta_mcp::mcp_client::{McpClient, extract_text_content, tool_result_failed};
 use rmcp::model::{CallToolResult, Tool};
 use rustyline::completion::{Completer, Pair};
 use rustyline::error::ReadlineError;
@@ -1264,45 +1264,6 @@ fn format_metric_tool_result_developer(result: &CallToolResult) -> Result<String
     };
 
     Ok(text)
-}
-
-/// Returns true when a tool call reached the server but the operation itself failed:
-/// either the MCP result is flagged as an error, or pgmoneta reported `Outcome.Status: false`.
-fn tool_result_failed(result: &CallToolResult) -> bool {
-    if result.is_error == Some(true) {
-        return true;
-    }
-
-    let value = match &result.structured_content {
-        Some(structured) => structured.clone(),
-        None => match extract_text_content(result)
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        {
-            Some(value) => value,
-            None => return false,
-        },
-    };
-
-    // Some responses wrap the JSON object in a JSON string; unwrap one level.
-    let value = match value {
-        Value::String(inner) => match serde_json::from_str::<Value>(&inner) {
-            Ok(value) => value,
-            Err(_) => return false,
-        },
-        other => other,
-    };
-
-    value.pointer("/Outcome/Status").and_then(Value::as_bool) == Some(false)
-}
-fn extract_text_content(result: &CallToolResult) -> Option<String> {
-    let mut texts = Vec::with_capacity(result.content.len());
-
-    for content in &result.content {
-        let text = content.as_text()?;
-        texts.push(text.text.as_str());
-    }
-
-    Some(texts.join("\n"))
 }
 
 fn metric_tool_text(result: &CallToolResult) -> Option<String> {
