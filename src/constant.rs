@@ -106,6 +106,8 @@ impl Command {
     pub const S3_RESTORE: u32 = 201;
     /// Command to delete an S3 backup.
     pub const S3_DELETE: u32 = 204;
+    /// Command to list remote Azure objects.
+    pub const AZURE_LS: u32 = 205;
 
     /// Translates a numeric management command code into its string representation.
     ///
@@ -145,6 +147,7 @@ impl Command {
             Self::S3_LS => Ok("s3 ls"),
             Self::S3_RESTORE => Ok("s3 restore"),
             Self::S3_DELETE => Ok("s3 delete"),
+            Self::AZURE_LS => Ok("azure ls"),
             default => Err(anyhow!("Unrecognized command enum: {default}")),
         }
     }
@@ -491,6 +494,13 @@ impl ManagementError {
     pub const MANAGEMENT_ERROR_DELETE_S3_UNVERIFIED: u32 = 3505;
     pub const MANAGEMENT_ERROR_DELETE_S3_NOBACKUP: u32 = 3506;
 
+    pub const MANAGEMENT_ERROR_LIST_AZURE_NOSERVER: u32 = 3600;
+    pub const MANAGEMENT_ERROR_LIST_AZURE_NOFORK: u32 = 3601;
+    pub const MANAGEMENT_ERROR_LIST_AZURE_WORKFLOW: u32 = 3602;
+    pub const MANAGEMENT_ERROR_LIST_AZURE_JSON_VALUE: u32 = 3603;
+    pub const MANAGEMENT_ERROR_LIST_AZURE_NETWORK: u32 = 3604;
+    pub const MANAGEMENT_ERROR_LIST_AZURE_ERROR: u32 = 3605;
+
     pub const MANAGEMENT_ERROR_JOB_NOSERVER: u32 = 3200;
     pub const MANAGEMENT_ERROR_JOB_NOT_FOUND: u32 = 3201;
     pub const MANAGEMENT_ERROR_JOB_ACTIVE: u32 = 3202;
@@ -734,6 +744,13 @@ impl ManagementError {
                 "S3 delete: could not read the local catalog to verify the incremental backup chain"
             }
             Self::MANAGEMENT_ERROR_DELETE_S3_NOBACKUP => "S3 delete: backup not found",
+
+            Self::MANAGEMENT_ERROR_LIST_AZURE_NOSERVER => "List Azure: server not found",
+            Self::MANAGEMENT_ERROR_LIST_AZURE_NOFORK => "List Azure: failed to fork process",
+            Self::MANAGEMENT_ERROR_LIST_AZURE_WORKFLOW => "List Azure: workflow error",
+            Self::MANAGEMENT_ERROR_LIST_AZURE_JSON_VALUE => "List Azure: invalid JSON value",
+            Self::MANAGEMENT_ERROR_LIST_AZURE_NETWORK => "List Azure: network error",
+            Self::MANAGEMENT_ERROR_LIST_AZURE_ERROR => "List Azure: error",
 
             Self::MANAGEMENT_ERROR_JOB_NOSERVER => "Job: server not found",
             Self::MANAGEMENT_ERROR_JOB_NOT_FOUND => "Job: job not found",
