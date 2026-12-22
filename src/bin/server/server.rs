@@ -121,10 +121,28 @@ async fn main() -> anyhow::Result<()> {
     let shutdown_signal = {
         let shutdown_token = shutdown_token.clone();
         async move {
-            tokio::signal::ctrl_c()
-                .await
-                .expect("failed to listen for Ctrl+C");
-            tracing::info!("Ctrl+C received, shutting down active MCP sessions");
+            #[cfg(unix)]
+            {
+                let mut terminate =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                        .expect("failed to listen for SIGTERM");
+                tokio::select! {
+                    result = tokio::signal::ctrl_c() => {
+                        result.expect("failed to listen for Ctrl+C");
+                        tracing::info!("Ctrl+C received, shutting down active MCP sessions");
+                    }
+                    _ = terminate.recv() => {
+                        tracing::info!("SIGTERM received, shutting down active MCP sessions");
+                    }
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                tokio::signal::ctrl_c()
+                    .await
+                    .expect("failed to listen for Ctrl+C");
+                tracing::info!("Ctrl+C received, shutting down active MCP sessions");
+            }
             shutdown_token.cancel();
         }
     };
