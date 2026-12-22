@@ -18,7 +18,7 @@ pub mod interactive;
 use anyhow::{Result, anyhow, bail};
 use clap::{Args, Parser, Subcommand};
 use interactive::run_interactive_router;
-use pgmoneta_mcp::mcp_client::McpClient;
+use pgmoneta_mcp::mcp_client::{McpClient, tool_result_failed};
 use pgmoneta_mcp::utils::SafeFileReader;
 use rmcp::model::{CallToolResult, Tool};
 use serde::Serialize;
@@ -132,23 +132,25 @@ async fn main() -> Result<()> {
         }
         McpCli::Inspector { conf, action } => {
             let app = AppInspector::connect(&conf).await?;
-            match action {
+            let result = match action {
                 InspectorCommands::Tool {
                     action: tool_action,
                 } => match tool_action {
                     ToolCommands::List { print_opts } => {
-                        app.run_list_tools(&print_opts.output).await?;
+                        app.run_list_tools(&print_opts.output).await.map(|()| false)
                     }
                     ToolCommands::Call {
                         call_args,
                         print_opts,
-                    } => {
-                        app.run_call_tool(&call_args, &print_opts.output).await?;
-                    }
+                    } => app.run_call_tool(&call_args, &print_opts.output).await,
                 },
-            }
+            };
 
-            app.cleanup().await?;
+            let cleanup = app.cleanup().await;
+            if result? {
+                bail!("MCP tool reported an error");
+            }
+            cleanup?;
         }
     }
 
@@ -193,7 +195,7 @@ impl AppInspector {
         Ok(())
     }
 
-    pub async fn run_call_tool(&self, args: &CallArgs, format: &OutputFormat) -> Result<()> {
+    pub async fn run_call_tool(&self, args: &CallArgs, format: &OutputFormat) -> Result<bool> {
         let map_args = Self::parse_call_args(args)?;
         self.run_call_tool_raw(args.name.clone(), map_args, format)
             .await
@@ -204,11 +206,11 @@ impl AppInspector {
         name: String,
         args: HashMap<String, serde_json::Value>,
         format: &OutputFormat,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let result = self.call_tool(name, args).await?;
         let output = Self::format_response(&result, format)?;
         println!("{}", output);
-        Ok(())
+        Ok(tool_result_failed(&result))
     }
 
     fn format_response<T: Serialize>(data: &T, format: &OutputFormat) -> Result<String> {

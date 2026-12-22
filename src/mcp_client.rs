@@ -18,9 +18,51 @@ use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransport;
 use rmcp::{RoleClient, ServiceExt};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::time::timeout;
+
+/// Returns true when a tool call reached the server but the operation itself failed:
+/// either the MCP result is flagged as an error, or pgmoneta reported `Outcome.Status: false`.
+pub fn tool_result_failed(result: &CallToolResult) -> bool {
+    if result.is_error == Some(true) {
+        return true;
+    }
+
+    let value = match &result.structured_content {
+        Some(structured) => structured.clone(),
+        None => match extract_text_content(result)
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        {
+            Some(value) => value,
+            None => return false,
+        },
+    };
+
+    // Some responses wrap the JSON object in a JSON string; unwrap one level.
+    let value = match value {
+        Value::String(inner) => match serde_json::from_str::<Value>(&inner) {
+            Ok(value) => value,
+            Err(_) => return false,
+        },
+        other => other,
+    };
+
+    value.pointer("/Outcome/Status").and_then(Value::as_bool) == Some(false)
+}
+
+/// Joins text-only MCP content blocks, preserving their order.
+pub fn extract_text_content(result: &CallToolResult) -> Option<String> {
+    let mut texts = Vec::with_capacity(result.content.len());
+
+    for content in &result.content {
+        let text = content.as_text()?;
+        texts.push(text.text.as_str());
+    }
+
+    Some(texts.join("\n"))
+}
 
 /// The main client interface for communicating with the pgmoneta MCP server.
 pub struct McpClient {
