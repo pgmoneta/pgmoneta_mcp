@@ -33,6 +33,7 @@ pub mod s3;
 pub mod shutdown;
 pub mod status;
 pub mod verify;
+pub mod walinfo;
 
 use super::constant::*;
 use super::constant::{Command, Compression, Encryption};
@@ -124,6 +125,7 @@ impl PgmonetaHandler {
             .with_async_tool::<delete::DeleteTool>()
             .with_async_tool::<status::StatusTool>()
             .with_async_tool::<progress::ProgressTool>()
+            .with_async_tool::<walinfo::WalInfoTool>()
             .with_async_tool::<s3::S3DeleteTool>()
             .with_async_tool::<s3::S3LsTool>()
             .with_async_tool::<s3::S3RestoreTool>()

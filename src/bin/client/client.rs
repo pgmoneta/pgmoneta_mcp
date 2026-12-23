@@ -103,6 +103,7 @@ If the request asks for several operations, return one tool call per operation, 
 Use arguments that are explicitly provided by the user and match the tool schema. \
 Do not invent values. Omit optional arguments when the user did not specify them. \
 If the user mentions a pgmoneta server name such as primary or standby, pass it through the tool's `server` argument. \
+For WAL activity or transactions around a time, use `walinfo`. For example, pass `time` as \"4.02pm\" for \"Show me transactions around 4.02pm\". \
 If the request is a general question, explanation, or cannot be fulfilled using the available tools, respond directly with a clear and concise markdown answer.";
 const NATURAL_LANGUAGE_RENDER_SYSTEM_PROMPT: &str = "\
 You are a response formatter for pgmoneta MCP client output. \
@@ -1573,7 +1574,14 @@ fn execute_tool_command(
         ClientMode::User => sanitize_user_arguments(&tool.input_schema, args),
         ClientMode::Developer => args,
     };
-    let args = apply_tool_defaults(&tool.input_schema, args, defaults);
+    let mut args = apply_tool_defaults(&tool.input_schema, args, defaults);
+    if name == "walinfo" && !args.contains_key("mode") {
+        let walinfo_mode = match mode {
+            ClientMode::User => "user",
+            ClientMode::Developer => "developer",
+        };
+        args.insert("mode".to_string(), Value::String(walinfo_mode.to_string()));
+    }
     if mode == ClientMode::User {
         let missing = missing_required_arguments(&tool.input_schema, &args);
         if !missing.is_empty() {
@@ -1586,6 +1594,11 @@ fn execute_tool_command(
         }
     }
 
+    let walinfo_user_output = name == "walinfo"
+        && args
+            .get("mode")
+            .and_then(Value::as_str)
+            .is_some_and(|mode| mode.eq_ignore_ascii_case("user"));
     match runtime.block_on(client.call_tool(name.clone(), args)) {
         Ok(result) => {
             let failed = tool_result_failed(&result);
@@ -1597,7 +1610,9 @@ fn execute_tool_command(
                         format_tool_result(&result)?
                     };
 
-                    let output = if let (Some(request), Some(llm)) =
+                    let output = if walinfo_user_output {
+                        base_output
+                    } else if let (Some(request), Some(llm)) =
                         (natural_language_request, response_llm)
                     {
                         let tool_description = tool

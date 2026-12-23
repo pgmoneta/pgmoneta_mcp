@@ -60,6 +60,7 @@ log_rotation_age = 0
 [pgmoneta]
 host = localhost
 port = 5000
+base_dir = /var/lib/pgmoneta
 metrics = 5001
 
 [llm]
@@ -136,10 +137,15 @@ server.
 | :------- | :------ | :--- | :------- | :---------- |
 | `host` | - | String | Yes | The address of the pgmoneta instance |
 | `port` | - | Int | Yes | The port of the pgmoneta instance |
+| `base_dir` | - | String | No | Shared pgmoneta data directory for local WAL inspection. |
 | `metrics` | `5001` | Int | No | The port of the pgmoneta Prometheus metrics endpoint |
 
 The management `port` must match pgmoneta's `management` setting. The `metrics`
 port is separate and should match pgmoneta's Prometheus metrics endpoint.
+
+To enable local WAL inspection, set `base_dir` to the same data directory
+configured in pgmoneta. The MCP server must be able to read the corresponding
+`<base_dir>/<server>/wal` directory.
 
 ## Section: `[llm]`
 
