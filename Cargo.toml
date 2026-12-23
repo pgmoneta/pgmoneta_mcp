@@ -65,6 +65,7 @@ zeroize = "1.9.1"
 scram = { package = "scram-2", version = "0.7.0" }
 once_cell = "1.21.4"
 clap = { version = "4.6.7", features = ["derive"] }
+clap_complete = "4.6.12"
 chrono = "0.4.45"
 rpassword = "7.5.4"
 serde_ini = "0.2.0"
