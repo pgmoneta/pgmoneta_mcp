@@ -26,6 +26,7 @@ Mohamed Kamal <raynowing007@gmail.com>
 Manish Kumar <manishpatel953249@gmail.com>
 Shahmeer Abdullah <shahmeerabdullah83@gmail.com>
 Shashank Singh <shashanksgh3@gmail.com>
+Shivam Gayan <shivamgayan13@gmail.com>
 ```
 
 ## Committers

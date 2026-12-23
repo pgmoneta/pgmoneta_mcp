@@ -55,12 +55,7 @@ impl AsyncTool<PgmonetaHandler> for S3DeleteTool {
         _service: &PgmonetaHandler,
         request: S3DeleteRequest,
     ) -> Result<String, McpError> {
-        if optional_text(Some(&request.prefix)).is_none() || request.prefix.contains(['/', '.']) {
-            return Err(McpError::invalid_params(
-                "S3 prefix must be an exact backup label without slashes or dots",
-                None,
-            ));
-        }
+        validate_s3_backup_prefix(&request.prefix)?;
         let result =
             PgmonetaClient::request_s3_delete(&request.username, &request.server, &request.prefix)
                 .await
@@ -198,6 +193,7 @@ impl AsyncTool<PgmonetaHandler> for S3RestoreTool {
         _service: &PgmonetaHandler,
         request: S3RestoreRequest,
     ) -> Result<String, McpError> {
+        validate_s3_backup_prefix(&request.prefix)?;
         let position = normalize_s3_position(&request);
         let result = PgmonetaClient::request_s3_restore(
             &request.username,
@@ -212,6 +208,16 @@ impl AsyncTool<PgmonetaHandler> for S3RestoreTool {
         })?;
         PgmonetaHandler::generate_call_tool_result_string(&result)
     }
+}
+
+fn validate_s3_backup_prefix(prefix: &str) -> Result<(), McpError> {
+    if optional_text(Some(prefix)).is_none() || prefix.contains(['/', '.']) {
+        return Err(McpError::invalid_params(
+            "S3 prefix must be an exact backup label without slashes or dots",
+            None,
+        ));
+    }
+    Ok(())
 }
 
 fn normalize_s3_position(req: &S3RestoreRequest) -> Option<String> {
@@ -248,13 +254,49 @@ mod tests {
     #[tokio::test]
     async fn test_s3_delete_rejects_empty_prefix() {
         let service = PgmonetaHandler::new();
-        for prefix in ["", "   ", "null", "../backup", "backups/20261201"] {
+        for prefix in [
+            "",
+            "   ",
+            "null",
+            "../backup",
+            "backups/20261201",
+            "backup.001",
+        ] {
             let request = S3DeleteRequest {
                 username: "admin".into(),
                 server: "primary".into(),
                 prefix: prefix.into(),
             };
             assert!(S3DeleteTool::invoke(&service, request).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn test_s3_restore_rejects_invalid_prefix() {
+        let service = PgmonetaHandler::new();
+        for prefix in [
+            "",
+            "   ",
+            "null",
+            "../backup",
+            "backups/20261201",
+            "backup.001",
+        ] {
+            let request = S3RestoreRequest {
+                username: "admin".into(),
+                server: "primary".into(),
+                prefix: prefix.into(),
+                directory: "/tmp/restore".into(),
+                ..Default::default()
+            };
+            let error = S3RestoreTool::invoke(&service, request)
+                .await
+                .expect_err("invalid S3 prefix should be rejected");
+            assert_eq!(
+                error.code,
+                rmcp::model::ErrorCode::INVALID_PARAMS,
+                "prefix {prefix:?} should be rejected as invalid parameters"
+            );
         }
     }
 
