@@ -1685,6 +1685,22 @@ s3_ls {"username":"admin","server":"primary"}
 s3_ls {"username":"admin","server":"primary","prefix":"20261114000000/"}
 ```
 
+**Tool: /azure_ls**
+
+List remote Azure objects for a server, with an optional prefix filter.
+
+**Arguments**
+
+- `server` (string, required): Server name configured in pgmoneta.
+- `prefix` (string, optional): Azure blob prefix relative to the server’s backup path (`[azure_base_dir/]<server>/backup/`).
+
+**Examples**
+
+```text
+azure_ls {"username":"admin","server":"primary"}
+azure_ls {"username":"admin","server":"primary","prefix":"20261114000000/"}
+```
+
 **Tool: /s3_restore**
 
 Restore a backup from S3 storage to a specified directory. With no recovery options, MCP omits `Position`, matching `pgmoneta-cli s3 restore`.

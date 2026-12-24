@@ -15,6 +15,7 @@
 
 mod annotate;
 mod archive;
+mod azure;
 mod backup;
 mod clear;
 mod compression;

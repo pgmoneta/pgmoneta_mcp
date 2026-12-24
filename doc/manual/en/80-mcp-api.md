@@ -121,7 +121,7 @@ that change something, and warn before running the latter:
 
 | Group | Tools |
 | :---- | :---- |
-| Read-only | `get_info`, `list_backups`, `status`, `ping`, `progress`, `conf_ls`, `conf_get`, `get_metrics`, `metric`, `job`, `job_status`, `job_list_all`, `job_list_server`, `job_list_status`, `s3_ls` |
+| Read-only | `get_info`, `list_backups`, `status`, `ping`, `progress`, `conf_ls`, `conf_get`, `get_metrics`, `metric`, `job`, `job_status`, `job_list_all`, `job_list_server`, `job_list_status`, `s3_ls`, `azure_ls` |
 | Changes something, nothing is lost | `backup`, `archive`, `verify`, `retain`, `set_mode`, `conf_reload` |
 | Destructive | `delete`, `expunge`, `restore`, `shutdown`, `clear`, `conf_set`, `annotate_backup`, `compress`, `decompress`, `encrypt`, `decrypt`, `job_remove`, `s3_restore`, `s3_delete` |
 
@@ -695,6 +695,27 @@ specific async operation.
 ```json
 {
   "tool": "s3_ls",
+  "arguments": {
+    "username": "admin",
+    "server": "primary",
+    "prefix": "20261114000000/"
+  }
+}
+```
+
+**azure_ls**
+
+**Description**: Lists remote Azure objects for a server, with an optional prefix filter.
+
+**Parameters**:
+- `username` (string, required): pgmoneta admin username
+- `server` (string, required): Server name as configured in pgmoneta
+- `prefix` (string, optional): Azure blob prefix relative to the server’s backup path (`[azure_base_dir/]<server>/backup/`).
+
+**Example**:
+```json
+{
+  "tool": "azure_ls",
   "arguments": {
     "username": "admin",
     "server": "primary",
