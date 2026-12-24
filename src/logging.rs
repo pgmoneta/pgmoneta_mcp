@@ -22,7 +22,22 @@ use std::fs::OpenOptions;
 use syslog_tracing::Syslog;
 
 #[cfg(windows)]
-use winlog2;
+use std::io::Write;
+#[cfg(windows)]
+use tracing::{Level, Metadata};
+#[cfg(windows)]
+use tracing_subscriber::fmt::MakeWriter;
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
+#[cfg(windows)]
+use windows_sys::Win32::System::EventLog::{
+    DeregisterEventSource, EVENTLOG_ERROR_TYPE, EVENTLOG_INFORMATION_TYPE, EVENTLOG_WARNING_TYPE,
+    REPORT_EVENT_TYPE, RegisterEventSourceW, ReportEventW,
+};
+#[cfg(windows)]
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW,
+};
 
 use tracing::level_filters::LevelFilter;
 use tracing_appender::non_blocking::WorkerGuard;
@@ -142,19 +157,16 @@ impl Logger {
             }
             #[cfg(windows)]
             LogType::SYSLOG => {
-                if let Err(e) = winlog2::register("pgmoneta-mcp") {
+                if let Err(e) = winlog2::register("pgmoneta-mcp")
+                    && !event_log_source_exists("pgmoneta-mcp")
+                {
                     return Err(anyhow::anyhow!(
                         "Failed to register Windows Event Log source: {}",
                         e
                     ));
                 }
-                if let Err(e) = winlog2::init("pgmoneta-mcp") {
-                    return Err(anyhow::anyhow!(
-                        "Failed to initialize Windows Event Logger: {}",
-                        e
-                    ));
-                }
-                Ok((BoxMakeWriter::new(std::io::sink), None))
+                let event_log = EventLog::new("pgmoneta-mcp")?;
+                Ok((BoxMakeWriter::new(event_log), None))
             }
             _ => Err(anyhow::anyhow!("Invalid log type: {}", log_type)),
         }
@@ -180,5 +192,246 @@ impl Logger {
                 Err(anyhow::anyhow!(error_msg))
             }
         }
+    }
+}
+
+#[cfg(windows)]
+const EVENT_LOG_MESSAGE_ID: u32 = 1;
+
+#[cfg(windows)]
+fn event_log_source_exists(source: &str) -> bool {
+    let key: Vec<u16> = format!(
+        "SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application\\{}",
+        source
+    )
+    .encode_utf16()
+    .chain(std::iter::once(0))
+    .collect();
+    let mut handle: HKEY = std::ptr::null_mut();
+    let status =
+        unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, key.as_ptr(), 0, KEY_READ, &mut handle) };
+    if status != ERROR_SUCCESS {
+        return false;
+    }
+    unsafe { RegCloseKey(handle) };
+    true
+}
+
+#[cfg(windows)]
+const EVENT_LOG_MAX_MESSAGE_LENGTH: usize = 31839;
+
+#[cfg(windows)]
+struct EventLog {
+    handle: HANDLE,
+}
+
+#[cfg(windows)]
+unsafe impl Send for EventLog {}
+
+#[cfg(windows)]
+unsafe impl Sync for EventLog {}
+
+#[cfg(windows)]
+impl EventLog {
+    fn new(source: &str) -> anyhow::Result<Self> {
+        let source: Vec<u16> = source.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe { RegisterEventSourceW(std::ptr::null(), source.as_ptr()) };
+        if handle.is_null() {
+            return Err(anyhow::anyhow!(
+                "Failed to open Windows Event Log source: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(EventLog { handle })
+    }
+
+    fn report(&self, event_type: REPORT_EVENT_TYPE, message: &str) -> std::io::Result<()> {
+        let mut message: Vec<u16> = message.encode_utf16().collect();
+        if message.len() > EVENT_LOG_MAX_MESSAGE_LENGTH {
+            message.truncate(EVENT_LOG_MAX_MESSAGE_LENGTH);
+            if message.last().is_some_and(|c| (0xD800..0xDC00).contains(c)) {
+                message.pop();
+            }
+        }
+        message.push(0);
+        let strings = [message.as_ptr()];
+        let ok = unsafe {
+            ReportEventW(
+                self.handle,
+                event_type,
+                0,
+                EVENT_LOG_MESSAGE_ID,
+                std::ptr::null_mut(),
+                1,
+                0,
+                strings.as_ptr(),
+                std::ptr::null(),
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for EventLog {
+    fn drop(&mut self) {
+        unsafe { DeregisterEventSource(self.handle) };
+    }
+}
+
+#[cfg(windows)]
+impl<'a> MakeWriter<'a> for EventLog {
+    type Writer = EventLogWriter<'a>;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        EventLogWriter {
+            event_log: self,
+            event_type: EVENTLOG_INFORMATION_TYPE,
+            buffer: Vec::new(),
+        }
+    }
+
+    fn make_writer_for(&'a self, meta: &Metadata<'_>) -> Self::Writer {
+        let event_type = match *meta.level() {
+            Level::ERROR => EVENTLOG_ERROR_TYPE,
+            Level::WARN => EVENTLOG_WARNING_TYPE,
+            _ => EVENTLOG_INFORMATION_TYPE,
+        };
+        EventLogWriter {
+            event_log: self,
+            event_type,
+            buffer: Vec::new(),
+        }
+    }
+}
+
+#[cfg(windows)]
+struct EventLogWriter<'a> {
+    event_log: &'a EventLog,
+    event_type: REPORT_EVENT_TYPE,
+    buffer: Vec<u8>,
+}
+
+#[cfg(windows)]
+impl std::io::Write for EventLogWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.buffer.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for EventLogWriter<'_> {
+    fn drop(&mut self) {
+        let message = String::from_utf8_lossy(&self.buffer);
+        let message = message.trim_end();
+        if !message.is_empty()
+            && let Err(e) = self.event_log.report(self.event_type, message)
+        {
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "Failed to write to the Windows Event Log: {e}: {message}"
+            );
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_event_log_tests {
+    use super::*;
+    use windows_sys::Win32::System::EventLog::{
+        EVT_HANDLE, EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection,
+        EvtRender, EvtRenderEventXml,
+    };
+
+    fn application_log_contains(text: &str) -> bool {
+        let path: Vec<u16> = "Application"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let query: Vec<u16> = "*[System[Provider[@Name='pgmoneta-mcp-test']]]"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let results = unsafe {
+            EvtQuery(
+                0,
+                path.as_ptr(),
+                query.as_ptr(),
+                EvtQueryChannelPath | EvtQueryReverseDirection,
+            )
+        };
+        assert_ne!(results, 0);
+        let mut buffer = vec![0u16; 64 * 1024];
+        let mut found = false;
+        let mut event: EVT_HANDLE = 0;
+        let mut returned = 0;
+        while !found && unsafe { EvtNext(results, 1, &mut event, 1000, 0, &mut returned) } != 0 {
+            let mut used = 0;
+            let mut count = 0;
+            let rendered = unsafe {
+                EvtRender(
+                    0,
+                    event,
+                    EvtRenderEventXml,
+                    (buffer.len() * 2) as u32,
+                    buffer.as_mut_ptr().cast(),
+                    &mut used,
+                    &mut count,
+                )
+            };
+            unsafe { EvtClose(event) };
+            found = rendered != 0
+                && String::from_utf16_lossy(&buffer[..used as usize / 2]).contains(text);
+        }
+        unsafe { EvtClose(results) };
+        found
+    }
+
+    #[test]
+    fn event_log_source_exists_detects_registered_sources() {
+        assert!(event_log_source_exists("Application Error"));
+        assert!(!event_log_source_exists("pgmoneta-mcp-missing-source"));
+    }
+
+    #[test]
+    fn event_log_reports_a_message() {
+        let event_log = EventLog::new("pgmoneta-mcp-test").unwrap();
+        event_log
+            .report(EVENTLOG_INFORMATION_TYPE, "pgmoneta-mcp event log test")
+            .unwrap();
+    }
+
+    #[test]
+    fn event_log_reports_a_long_message() {
+        let event_log = EventLog::new("pgmoneta-mcp-test").unwrap();
+        let message = "x".repeat(EVENT_LOG_MAX_MESSAGE_LENGTH + 100);
+        event_log
+            .report(EVENTLOG_INFORMATION_TYPE, &message)
+            .unwrap();
+    }
+
+    #[test]
+    fn writer_reports_on_drop() {
+        let event_log = EventLog::new("pgmoneta-mcp-test").unwrap();
+        let marker = format!(
+            "pgmoneta-mcp writer test {}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let mut writer = event_log.make_writer();
+        writeln!(writer, "{marker}").unwrap();
+        assert!(!application_log_contains(&marker));
+        drop(writer);
+        assert!(application_log_contains(&marker));
     }
 }
