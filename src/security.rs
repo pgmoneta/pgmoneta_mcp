@@ -547,6 +547,10 @@ impl SecurityUtil {
     /// 5. Sends the SASLResponse (`client_final`).
     /// 6. Receives the AuthenticationSASLFinal response.
     /// 7. Awaits the final AuthenticationOk signal.
+    ///
+    /// An `AuthenticationOk` reply to the initial StartupMessage is rejected:
+    /// accepting it would skip the SCRAM-SHA-256 exchange and the server
+    /// verification performed by `handle_server_final`.
     pub async fn connect_to_server(
         host: &str,
         port: i32,
@@ -595,7 +599,6 @@ impl SecurityUtil {
                 .map_err(|_| anyhow!("Invalid startup auth_type"))?,
         );
         match auth_type {
-            Self::AUTH_OK => return Ok(stream),
             Self::AUTH_SASL => {
                 let payload = &startup_resp[Self::HEADER_OFFSET..n];
                 if !payload
@@ -604,6 +607,11 @@ impl SecurityUtil {
                 {
                     return Err(anyhow!("Server does not offer SCRAM-SHA-256"));
                 }
+            }
+            Self::AUTH_OK => {
+                return Err(anyhow!(
+                    "Server accepted AUTH_OK without completing SCRAM-SHA-256 authentication"
+                ));
             }
             _ => return Err(anyhow!("Unsupported auth type {}", auth_type)),
         }
@@ -1046,5 +1054,49 @@ mod tests {
         .expect("Decryption should succeed");
 
         assert_eq!(decrypted, plaintext);
+    }
+
+    #[tokio::test]
+    async fn test_connect_to_server_rejects_auth_ok() {
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let port = listener.local_addr().expect("local addr").port();
+
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept connection");
+
+            // Read the client's StartupMessage: 4-byte length prefix followed by the body.
+            let mut len_buf = [0u8; 4];
+            socket
+                .read_exact(&mut len_buf)
+                .await
+                .expect("read startup length");
+            let len = u32::from_be_bytes(len_buf) as usize;
+            let mut body = vec![0u8; len.saturating_sub(4)];
+            socket
+                .read_exact(&mut body)
+                .await
+                .expect("read startup body");
+
+            // Reply with a bare AuthenticationOk (type 'R', length 8, auth code 0).
+            let mut resp = Vec::new();
+            resp.push(b'R');
+            resp.extend_from_slice(&8u32.to_be_bytes());
+            resp.extend_from_slice(&0i32.to_be_bytes());
+            socket.write_all(&resp).await.expect("write auth ok");
+        });
+
+        let result =
+            SecurityUtil::connect_to_server("127.0.0.1", port as i32, "admin", "secret").await;
+
+        let err = result
+            .err()
+            .expect("AUTH_OK without SCRAM-SHA-256 must be rejected")
+            .to_string();
+        assert!(err.contains("AUTH_OK"), "unexpected error message: {err}");
+        server.await.expect("server task should complete");
     }
 }
