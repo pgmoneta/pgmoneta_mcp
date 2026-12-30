@@ -127,7 +127,11 @@ impl Logger {
                 }
                 LogMode::APPEND => {
                     let rotation = Self::map_log_rotation_age(log_rotation_age)?;
-                    let file_appender = RollingFileAppender::new(rotation, ".", log_path);
+                    let file_appender = RollingFileAppender::builder()
+                        .rotation(rotation)
+                        .filename_prefix(log_path)
+                        .build(".")
+                        .context(format!("Failed to open log file: {}", log_path))?;
                     let (writer, _guard) = tracing_appender::non_blocking(file_appender);
                     Ok((BoxMakeWriter::new(writer), Some(_guard)))
                 }
@@ -179,6 +183,32 @@ impl Logger {
             } else {
                 Err(anyhow::anyhow!(error_msg))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_make_writer_returns_error_when_log_file_cannot_be_opened() {
+        // A regular file can't be used as a directory, so the log file can't be created.
+        let parent = tempfile::NamedTempFile::new().unwrap();
+        let log_path = parent.path().join("pgmoneta-mcp.log");
+        let log_path = log_path.to_str().unwrap();
+
+        for log_mode in [LogMode::CREATE, LogMode::APPEND] {
+            let result = Logger::make_writer(LogType::FILE, log_path, log_mode, "0");
+            let err = result
+                .err()
+                .unwrap_or_else(|| panic!("{} should fail", log_mode));
+            assert!(
+                err.to_string().contains("Failed to open log file"),
+                "{}: {}",
+                log_mode,
+                err
+            );
         }
     }
 }
