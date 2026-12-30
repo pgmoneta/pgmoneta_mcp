@@ -190,7 +190,7 @@ impl AppInspector {
 
     pub async fn run_list_tools(&self, format: &OutputFormat) -> Result<()> {
         let tools = self.list_tools().await?;
-        let output = Self::format_response(&tools, format)?;
+        let output = Self::format_tool_list(&tools, format)?;
         println!("{}", output);
         Ok(())
     }
@@ -211,6 +211,13 @@ impl AppInspector {
         let output = Self::format_response(&result, format)?;
         println!("{}", output);
         Ok(tool_result_failed(&result))
+    }
+
+    fn format_tool_list(tools: &[Tool], format: &OutputFormat) -> Result<String> {
+        match format {
+            OutputFormat::Json => Ok(serde_json::to_string_pretty(tools)?),
+            OutputFormat::Tree => Self::format_response(&tools, format),
+        }
     }
 
     fn format_response<T: Serialize>(data: &T, format: &OutputFormat) -> Result<String> {
@@ -361,6 +368,26 @@ mod tests {
         let call_args = make_call_args("tool", r#"{"key: unquoted_value}"#, None);
         let result = AppInspector::parse_call_args(&call_args);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn tool_list_json_preserves_schema_strings() {
+        let tool: Tool = serde_json::from_value(json!({
+            "name": "choose",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string", "enum": ["42", "false", "null"]}
+                }
+            }
+        }))
+        .unwrap();
+        let tools = [tool];
+        let output = AppInspector::format_tool_list(&tools, &OutputFormat::Json).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&output).unwrap(),
+            serde_json::to_value(&tools).unwrap()
+        );
     }
 
     #[test]
