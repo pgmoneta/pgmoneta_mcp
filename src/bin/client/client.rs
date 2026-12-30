@@ -1243,6 +1243,10 @@ fn format_tool_result_developer(result: &CallToolResult) -> Result<String> {
 }
 
 fn format_metric_tool_result(result: &CallToolResult) -> Result<String> {
+    if result.is_error == Some(true) {
+        return format_tool_result(result);
+    }
+
     let Some(text) = metric_tool_text(result) else {
         return format_tool_result(result);
     };
@@ -3664,6 +3668,14 @@ mod tests {
         assert_eq!(parsed, json!({"status":"ok","count":1}));
         assert!(formatted.contains('\n'));
         assert!(formatted.contains("    \""));
+    }
+
+    #[test]
+    fn test_metric_tool_error_preserves_diagnostic() {
+        let message = "failed to deserialize parameters: expected a string for name";
+        let result = CallToolResult::error(vec![ContentBlock::text(message)]);
+
+        assert_eq!(format_metric_tool_result(&result).unwrap(), message);
     }
 
     #[test]
