@@ -104,7 +104,7 @@ pub fn run_init() -> Result<()> {
         llm_section.push(format_key_value("model", model));
 
         if max_tool_calls != default_llm_max_tool_rounds() {
-            llm_section.push(format_key_value("max_tool_calls", max_tool_calls));
+            llm_section.push(format_key_value("max_tool_rounds", max_tool_calls));
         }
     }
 
