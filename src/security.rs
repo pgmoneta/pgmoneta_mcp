@@ -288,6 +288,10 @@ impl SecurityUtil {
 
     const MAX_PG_MESSAGE_LEN: usize = 64 * 1024;
 
+    /// Largest SCRAM iteration count accepted from the server, the same cap as
+    /// pgmoneta's SCRAM_MAX_ITERATIONS. pgmoneta itself sends 4096.
+    const MAX_SCRAM_ITERATIONS: u32 = 100_000;
+
     /// Reads a raw message frame from the PostgreSQL wire protocol stream.
     ///
     /// Extracts the 1-byte message type and the 4-byte length, then reads
@@ -537,6 +541,25 @@ impl SecurityUtil {
         Ok(plaintext)
     }
 
+    /// Rejects a server-first message whose iteration count (`i=`) is above
+    /// `MAX_SCRAM_ITERATIONS`. scram-2 only rejects 0, so the server could
+    /// otherwise make the client run any number of PBKDF2 rounds.
+    fn check_scram_iterations(msg: &str) -> anyhow::Result<()> {
+        let iterations = msg
+            .split(',')
+            .nth(2)
+            .and_then(|p| p.strip_prefix("i="))
+            .and_then(|i| i.parse::<u32>().ok());
+        match iterations {
+            Some(i) if i > Self::MAX_SCRAM_ITERATIONS => Err(anyhow!(
+                "SCRAM iteration count {} exceeds the maximum of {}",
+                i,
+                Self::MAX_SCRAM_ITERATIONS
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// Connect to pgmoneta server using SCRAM-SHA-256 authentication.
     ///
     /// # Protocol Flow:
@@ -653,6 +676,7 @@ impl SecurityUtil {
             return Err(anyhow!("Unexpected auth type {}", auth_type));
         }
         let server_first_str = String::from_utf8(Vec::from(&server_first[Self::HEADER_OFFSET..n]))?;
+        Self::check_scram_iterations(&server_first_str)?;
         let scram = scram.handle_server_first(&server_first_str)?;
 
         let (scram, client_final) = scram.client_final();
@@ -1046,5 +1070,46 @@ mod tests {
         .expect("Decryption should succeed");
 
         assert_eq!(decrypted, plaintext);
+    }
+
+    /// Fake server that offers SCRAM-SHA-256 and answers the client-first with
+    /// `server_first(client_nonce)`. Returns the port it listens on.
+    async fn fake_scram_server(server_first: fn(&str) -> String) -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let len = s.read_u32().await.unwrap() as usize;
+            s.read_exact(&mut vec![0u8; len - 4]).await.unwrap();
+
+            let sasl = b"SCRAM-SHA-256\0\0";
+            s.write_u8(b'R').await.unwrap();
+            s.write_u32(8 + sasl.len() as u32).await.unwrap();
+            s.write_i32(10).await.unwrap();
+            s.write_all(sasl).await.unwrap();
+
+            s.read_u8().await.unwrap();
+            let len = s.read_u32().await.unwrap() as usize;
+            let mut body = vec![0u8; len - 4];
+            s.read_exact(&mut body).await.unwrap();
+            let body = String::from_utf8_lossy(&body);
+            let nonce = &body[body.rfind("r=").unwrap() + 2..];
+
+            let msg = server_first(nonce);
+            s.write_u8(b'R').await.unwrap();
+            s.write_u32(8 + msg.len() as u32).await.unwrap();
+            s.write_i32(11).await.unwrap();
+            s.write_all(msg.as_bytes()).await.unwrap();
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn test_connect_rejects_high_iteration_count() {
+        let port = fake_scram_server(|n| format!("r={n},s=c2FsdA==,i=50000000")).await;
+        let res = SecurityUtil::connect_to_server("127.0.0.1", port as i32, "u", "p").await;
+        assert!(res.unwrap_err().to_string().contains("iteration count"));
+        assert!(SecurityUtil::check_scram_iterations("r=a,s=b,i=100000").is_ok());
+        assert!(SecurityUtil::check_scram_iterations("r=a,s=b,i=100001").is_err());
     }
 }
