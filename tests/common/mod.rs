@@ -376,6 +376,7 @@ pub fn init_config_for_pgmoneta(host: &str, port: i32, metrics: i32) {
                 log_line_prefix: "%Y-%m-%d %H:%M:%S".to_string(),
                 log_mode: "append".to_string(),
                 log_rotation_age: "0".to_string(),
+                allowed_hosts: "localhost, 127.0.0.1, ::1".to_string(),
             },
             pgmoneta: PgmonetaConfiguration {
                 host,

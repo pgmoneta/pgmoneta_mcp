@@ -41,6 +41,9 @@ log_mode
 log_rotation_age
   The time after which log file rotation is triggered. Used when log_type is file and log_mode is append. Any of the chars (``0``) for never rotate, (``m``, ``M``) for minutely rotation, (``h``, ``H``) for hourly rotation, (``d``, ``D``) for daily rotation and (``w``, ``W``) for weekly rotation. Default is 0.
 
+allowed_hosts
+  Comma-separated hostnames, or host:port, accepted in the ``Host`` header of requests to ``/mcp``. An empty value turns the check off, and an invalid entry is an error when the configuration is loaded. Default is localhost, 127.0.0.1, ::1.
+
 The options for the ``[pgmoneta]`` section are:
 
 host

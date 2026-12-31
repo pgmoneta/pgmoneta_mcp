@@ -20,6 +20,7 @@ The other section, called `[pgmoneta]`, is where you configure connection with `
 | log_line_prefix | %Y-%m-%d %H:%M:%S | String | No | The timestamp format used by the logger |
 | log_mode | append | String | No | Append to or create the log file, any of the strings (`append`, `create`) |
 | log_rotation_age | 0 | String | No | The time after which log file rotation is triggered. when `log_type = file` and `log_mode = append`. `log_path` is treated as a filename prefix for rotated files. Any of the chars (`0`) for never rotate, (`m`, `M`) for minutely rotation, (`h`, `H`) for hourly rotation, (`d`, `D`) for daily rotation and (`w`, `W`) for weekly rotation |
+| allowed_hosts | localhost, 127.0.0.1, ::1 | String | No | Comma-separated hostnames, or `host:port`, accepted in the `Host` header of requests to `/mcp`. Add the names clients use to reach the server, for example its DNS name or IP address. An empty value turns the check off, and an invalid entry is an error when the configuration is loaded |
 
 The MCP endpoint is served at `http://<host>:<port>/mcp`. The same port also
 serves the MCP server's own Prometheus metrics at `/metrics`.

@@ -84,6 +84,7 @@ This section configures the MCP server process.
 | `log_line_prefix` | `%Y-%m-%d %H:%M:%S` | String | No | Timestamp format used by the logger |
 | `log_mode` | `append` | String | No | Append to or create the log file, any of the strings `append` or `create` |
 | `log_rotation_age` | `0` | String | No | The time after which log file rotation is triggered when `log_type = file` and `log_mode = append` |
+| `allowed_hosts` | `localhost, 127.0.0.1, ::1` | String | No | Comma-separated hostnames, or `host:port`, accepted in the `Host` header of requests to `/mcp`. An empty value turns the check off |
 
 The server bind address is fixed at `0.0.0.0` in the current implementation.
 There is no `[pgmoneta_mcp].host` setting. The MCP endpoint is available at:
@@ -91,6 +92,15 @@ There is no `[pgmoneta_mcp].host` setting. The MCP endpoint is available at:
 ``` text
 http://<server-host>:<port>/mcp
 ```
+
+Requests to `/mcp` whose `Host` header is not listed in `allowed_hosts` are
+rejected with `403 Forbidden`, which protects the server against DNS rebinding.
+When clients reach the server through its DNS name or IP address, add that name
+to `allowed_hosts`, for example `allowed_hosts = localhost, backup.example.com`.
+An empty `allowed_hosts` turns the check off and accepts every `Host` header.
+Any other value must contain only hostnames, IP addresses or `host:port` with a
+valid port, so an entry such as `localhost:99999`, or a stray comma, is an error
+when the configuration is loaded.
 
 The same port also serves the MCP server's own Prometheus metrics at
 `http://<server-host>:<port>/metrics`. This is separate from the `metrics`
