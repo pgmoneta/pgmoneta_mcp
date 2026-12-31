@@ -28,7 +28,7 @@ use home::home_dir;
 use pbkdf2::pbkdf2;
 use rand::TryRng;
 use scram::ScramClient;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -50,6 +50,7 @@ pub type MasterKey = (Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>);
 
 const NONCE_LEN: usize = 12;
 const SALT_LEN: usize = 16;
+const TOKEN_LEN: usize = 32;
 /// Iterations for the first KDF step (Master Password + Master Salt -> Derived Master Key)
 const MASTER_PBKDF2_ITERATIONS: u32 = 600_000;
 /// Iterations for the second KDF step (Derived Master Key + File Salt -> Final Key)
@@ -269,6 +270,16 @@ impl SecurityUtil {
 
         String::from_utf8(password)
             .map_err(|e| anyhow!("Generated password contains invalid UTF-8: {:?}", e))
+    }
+
+    pub fn generate_token(&self) -> anyhow::Result<String> {
+        let mut random_bytes = Zeroizing::new([0u8; TOKEN_LEN]);
+        rand::rngs::SysRng.try_fill_bytes(random_bytes.as_mut_slice())?;
+        self.base64_encode(random_bytes.as_slice())
+    }
+
+    pub fn hash_token(&self, token: &str) -> anyhow::Result<String> {
+        self.base64_encode(&Sha256::digest(token.as_bytes()))
     }
 }
 
@@ -871,6 +882,23 @@ mod tests {
                 .chars()
                 .collect();
         assert!(password.chars().all(|c| valid_chars.contains(&c)));
+    }
+
+    #[test]
+    fn test_generate_token_is_random_and_256_bits() {
+        let sutil = SecurityUtil::new();
+        let token = sutil.generate_token().unwrap();
+        assert_eq!(sutil.base64_decode(&token).unwrap().len(), 32);
+        assert_ne!(token, sutil.generate_token().unwrap());
+    }
+
+    #[test]
+    fn test_hash_token_is_sha256() {
+        let sutil = SecurityUtil::new();
+        assert_eq!(
+            sutil.hash_token("abc").unwrap(),
+            "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
+        );
     }
 
     #[test]

@@ -182,6 +182,38 @@ the same master key that was used when the users file was created or updated.
 On Unix systems, `pgmoneta-mcp-admin` (`user add`, `user edit`, and `user del`)
 creates and maintains `pgmoneta-mcp-users.conf` with `0600` permissions.
 
+## Tokens configuration
+
+`pgmoneta-mcp-tokens.conf` stores one section for each client that has a token.
+`pgmoneta-mcp-server` does not read this file yet.
+
+Example shape:
+
+``` ini
+[laptop]
+user = admin
+token = <token-hash>
+```
+
+| Property | Default | Unit | Required | Description |
+| :------- | :------ | :--- | :------- | :---------- |
+| `user` | | String | Yes | The pgmoneta admin user the client acts as |
+| `token` | | String | Yes | The Base64 encoded SHA-256 hash of the token |
+
+Token names can use letters, digits, `-` and `_`.
+
+Use `pgmoneta-mcp-admin` to create and update this file. The token is shown once
+when it is created and cannot be read back from the file.
+
+``` sh
+pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-tokens.conf -U admin token add laptop
+pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-tokens.conf token ls
+pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-tokens.conf token del laptop
+```
+
+On Unix systems, `pgmoneta-mcp-admin` creates and maintains this file with `0600`
+permissions.
+
 ## Client configuration
 
 `pgmoneta-mcp-client.conf` configures the native client. It is separate from the

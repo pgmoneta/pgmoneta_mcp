@@ -333,7 +333,7 @@ server logs.
 ## Administration reference
 
 [**pgmoneta_mcp**][pgmoneta_mcp] has an administration tool called
-`pgmoneta-mcp-admin`, which is used to manage user accounts.
+`pgmoneta-mcp-admin`, which is used to manage user accounts and client tokens.
 
 You can see the commands it supports by using `pgmoneta-mcp-admin --help`,
 which will give:
@@ -344,11 +344,12 @@ Administration utility for pgmoneta-mcp
 Usage: pgmoneta-mcp-admin [OPTIONS] <COMMAND>
 
 Commands:
-  user  Manage a specific user
-  help  Print this message or the help of the given subcommand(s)
+  user   Manage a specific user
+  token  Manage client tokens
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
-  -f, --file <FILE>          The user configuration file
+  -f, --file <FILE>          The user or token configuration file
   -U, --user <USER>          The user name
   -P, --password <PASSWORD>  The password for the user
   -h, --help                 Print help
@@ -394,6 +395,29 @@ pgmoneta-mcp-admin -f pgmoneta-mcp-users.conf -U admin user edit
 
 ``` sh
 pgmoneta-mcp-admin -f pgmoneta-mcp-users.conf -U admin user del
+```
+
+**Token Management**
+
+Each client gets its own token, which belongs to one user. The token is shown
+once when it is created. `pgmoneta-mcp-server` does not check tokens yet.
+
+**Add a token**:
+
+``` sh
+pgmoneta-mcp-admin -f pgmoneta-mcp-tokens.conf -U admin token add laptop
+```
+
+**List all tokens**:
+
+``` sh
+pgmoneta-mcp-admin -f pgmoneta-mcp-tokens.conf token ls
+```
+
+**Delete a token**:
+
+``` sh
+pgmoneta-mcp-admin -f pgmoneta-mcp-tokens.conf token del laptop
 ```
 
 ## Verifying the setup
