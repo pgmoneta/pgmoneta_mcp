@@ -55,12 +55,15 @@ log_path = /tmp/pgmoneta_mcp.log
 [pgmoneta]
 host = "localhost"
 port = 5000
+base_dir = /var/lib/pgmoneta
 metrics = 5001
 ```
 
-Note that `port` under the pgmoneta section has to match your management port configured earlier,
-while `metrics` should match pgmoneta's Prometheus endpoint.
-is what you'll run your MCP server at.
+The `port` in `[pgmoneta_mcp]` is where the MCP server listens.
+The `port` in `[pgmoneta]` must match pgmoneta's management port, and
+`metrics` must match its Prometheus endpoint.
+Set the optional `base_dir` to pgmoneta's data directory to enable local WAL
+inspection.
 
 ## Run MCP server
 

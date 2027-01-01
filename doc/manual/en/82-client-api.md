@@ -210,7 +210,56 @@ let request = ListBackupsRequest {
 }
 ```
 
-**Core Methods**
+## WAL information
+
+`PgmonetaClient::request_walinfo` uses the authenticated `walinfo` management
+command. When an older pgmoneta server reports an unknown command and a
+shared `base_dir` is configured, the client uses local WAL inspection.
+
+#### WalInfoRequest
+
+```rust
+pub struct WalInfoRequest {
+    pub username: String,
+    pub server: String,
+    pub mode: Option<String>,
+    pub time: Option<String>,
+    pub window_minutes: Option<u32>,
+}
+```
+
+`username` must be a configured pgmoneta admin. Leave `server` empty when
+pgmoneta manages one server. The default `user` mode returns a readable WAL
+table, or a transaction timeline when `time` is set. `developer` returns JSON.
+`window_minutes` sets the time window on either side (default `5`).
+
+`time` accepts a clock time on the current UTC date or an RFC 3339 timestamp
+with an offset. The response includes scanned records for transactions that
+ended in the selected window. See [WAL information](37-walinfo.md) for scan
+limits.
+
+**Developer-mode response**
+
+```json
+{
+  "Outcome": { "Status": true, "Command": "walinfo" },
+  "Response": { "WAL": [], "Truncated": false }
+}
+```
+
+**Usage**
+
+```rust
+let response = PgmonetaClient::request_walinfo(
+    "admin",
+    "primary",
+    Some("developer".to_string()),
+    Some("16:02".to_string()),
+    Some(10),
+).await?;
+```
+
+### Core Methods
 
 **Job request methods**
 
