@@ -149,6 +149,24 @@ pub struct PgmonetaMcpConfiguration {
     /// Default: `0`.
     #[serde(default = "default_log_rotation_age")]
     pub log_rotation_age: String,
+    /// Comma-separated hostnames, or `host:port` authorities, accepted in the `Host`
+    /// header of requests to `/mcp`. An empty value turns the check off, and any
+    /// other value must contain only valid entries.
+    /// Default: `localhost, 127.0.0.1, ::1`.
+    #[serde(default = "default_allowed_hosts")]
+    pub allowed_hosts: String,
+}
+
+impl PgmonetaMcpConfiguration {
+    /// The entries of `allowed_hosts`, trimmed. Empty when the value is empty.
+    pub fn allowed_hosts(&self) -> Vec<String> {
+        self.allowed_hosts
+            .split(',')
+            .map(str::trim)
+            .filter(|host| !host.is_empty())
+            .map(String::from)
+            .collect()
+    }
 }
 
 /// Configuration properties for the local LLM integration.
@@ -364,16 +382,68 @@ pub fn default_log_rotation_age() -> String {
     "0".to_string()
 }
 
+pub fn default_allowed_hosts() -> String {
+    "localhost, 127.0.0.1, ::1".to_string()
+}
+
 pub fn default_llm_max_tool_rounds() -> usize {
     10
 }
 
 fn normalize_configuration(mut conf: Configuration) -> anyhow::Result<Configuration> {
+    validate_allowed_hosts(&conf.pgmoneta_mcp.allowed_hosts)?;
+
     if let Some(llm) = conf.llm.as_mut() {
         normalize_llm_configuration(llm)?;
     }
 
     Ok(conf)
+}
+
+/// Checks that `allowed_hosts` is either empty, which turns the `Host` check off, or a
+/// comma-separated list of valid entries. Otherwise a value without any valid entry
+/// would turn the check off, and an entry with an invalid port would accept any port.
+fn validate_allowed_hosts(allowed_hosts: &str) -> anyhow::Result<()> {
+    if allowed_hosts.trim().is_empty() {
+        return Ok(());
+    }
+
+    for entry in allowed_hosts.split(',').map(str::trim) {
+        if !is_valid_allowed_host(entry) {
+            bail!(
+                "Invalid allowed_hosts entry '{}': expected a hostname, an IP address or host:port",
+                entry
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Whether `entry` is a host, optionally with a valid port, or a bare IPv6 address
+/// such as `::1`.
+fn is_valid_allowed_host(entry: &str) -> bool {
+    if entry.parse::<std::net::Ipv6Addr>().is_ok() {
+        return true;
+    }
+
+    let Ok(authority) = axum::http::uri::Authority::try_from(entry) else {
+        return false;
+    };
+    let host = authority.host();
+    if host.is_empty() {
+        return false;
+    }
+    // The authority parser accepts an invalid port, which would then match any port.
+    match entry.strip_prefix(host) {
+        Some("") => true,
+        Some(rest) => rest.strip_prefix(':').is_some_and(|port| {
+            !port.is_empty()
+                && port.bytes().all(|b| b.is_ascii_digit())
+                && port.parse::<u16>().is_ok()
+        }),
+        None => false,
+    }
 }
 
 fn normalize_client_configuration(
@@ -646,6 +716,115 @@ mod tests {
         .unwrap();
 
         assert_eq!(conf.pgmoneta.metrics, 7001);
+    }
+
+    #[test]
+    fn test_load_configuration_allowed_hosts() {
+        let mut user_file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            user_file,
+            "[pgmoneta-mcp-users]\nadmin = encrypted-password\n"
+        )
+        .unwrap();
+
+        let mut default_file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            default_file,
+            "[pgmoneta_mcp]\nport = 8000\n\n[pgmoneta]\nhost = localhost\nport = 5000\n"
+        )
+        .unwrap();
+        let conf = load_configuration(
+            default_file.path().to_str().unwrap(),
+            user_file.path().to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            conf.pgmoneta_mcp.allowed_hosts(),
+            vec!["localhost", "127.0.0.1", "::1"]
+        );
+
+        let mut custom_file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            custom_file,
+            "[pgmoneta_mcp]\nport = 8000\nallowed_hosts = backup.example.com , 192.168.1.10:8000\n\n[pgmoneta]\nhost = localhost\nport = 5000\n"
+        )
+        .unwrap();
+        let conf = load_configuration(
+            custom_file.path().to_str().unwrap(),
+            user_file.path().to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            conf.pgmoneta_mcp.allowed_hosts(),
+            vec!["backup.example.com", "192.168.1.10:8000"]
+        );
+    }
+
+    fn load_allowed_hosts(value: &str) -> anyhow::Result<Configuration> {
+        let mut user_file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            user_file,
+            "[pgmoneta-mcp-users]\nadmin = encrypted-password\n"
+        )
+        .unwrap();
+
+        let mut default_file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            default_file,
+            "[pgmoneta_mcp]\nport = 8000\nallowed_hosts = {}\n\n[pgmoneta]\nhost = localhost\nport = 5000\n",
+            value
+        )
+        .unwrap();
+        load_configuration(
+            default_file.path().to_str().unwrap(),
+            user_file.path().to_str().unwrap(),
+        )
+    }
+
+    #[test]
+    fn test_load_configuration_allowed_hosts_empty() {
+        let conf = load_allowed_hosts("").unwrap();
+        assert!(conf.pgmoneta_mcp.allowed_hosts().is_empty());
+    }
+
+    #[test]
+    fn test_load_configuration_allowed_hosts_valid() {
+        let conf =
+            load_allowed_hosts("localhost, ::1, [::1]:8000, 192.168.1.10:8000, backup.example.com")
+                .unwrap();
+        assert_eq!(
+            conf.pgmoneta_mcp.allowed_hosts(),
+            vec![
+                "localhost",
+                "::1",
+                "[::1]:8000",
+                "192.168.1.10:8000",
+                "backup.example.com"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_load_configuration_allowed_hosts_malformed() {
+        for value in [
+            ",",
+            "localhost,",
+            "localhost,,127.0.0.1",
+            "localhost:abc",
+            "localhost:99999",
+            "localhost:+80",
+            "localhost:",
+            "http://localhost",
+            "localhost/mcp",
+            "admin@localhost",
+            "local host",
+        ] {
+            let err = load_allowed_hosts(value).unwrap_err().to_string();
+            assert!(
+                err.contains("Invalid allowed_hosts entry"),
+                "{value}: {err}"
+            );
+        }
     }
 
     #[test]

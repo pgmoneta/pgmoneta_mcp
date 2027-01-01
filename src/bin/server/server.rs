@@ -90,7 +90,7 @@ async fn main() -> anyhow::Result<()> {
     let handler = StreamableHttpService::new(
         || Ok(PgmonetaHandler::new()),
         LocalSessionManager::default().into(),
-        StreamableHttpServerConfig::default().with_cancellation_token(shutdown_token.child_token()),
+        http_server_config(&config.pgmoneta_mcp, shutdown_token.child_token()),
     );
 
     let cors = CorsLayer::new()
@@ -151,4 +151,85 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal)
         .await;
     Ok(())
+}
+
+fn http_server_config(
+    config: &configuration::PgmonetaMcpConfiguration,
+    cancellation_token: CancellationToken,
+) -> StreamableHttpServerConfig {
+    StreamableHttpServerConfig::default()
+        .with_allowed_hosts(config.allowed_hosts())
+        .with_cancellation_token(cancellation_token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn initialize_status(allowed_hosts: &str, host: &str) -> u16 {
+        let config = configuration::PgmonetaMcpConfiguration {
+            port: 8000,
+            log_path: "test.log".to_string(),
+            log_level: "info".to_string(),
+            log_type: "console".to_string(),
+            log_line_prefix: "%Y-%m-%d %H:%M:%S".to_string(),
+            log_mode: "append".to_string(),
+            log_rotation_age: "0".to_string(),
+            allowed_hosts: allowed_hosts.to_string(),
+        };
+        let service = StreamableHttpService::new(
+            || Ok(PgmonetaHandler::new()),
+            LocalSessionManager::default().into(),
+            http_server_config(&config, CancellationToken::new()),
+        );
+        let app = axum::Router::new().nest_service("/mcp", service);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        reqwest::Client::new()
+            .post(format!("http://{address}/mcp"))
+            .header("Host", host)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    #[tokio::test]
+    async fn test_allowed_hosts_default_accepts_only_loopback() {
+        let default_hosts = configuration::default_allowed_hosts();
+        assert_eq!(
+            initialize_status(&default_hosts, "localhost:8000").await,
+            200
+        );
+        assert_eq!(
+            initialize_status(&default_hosts, "backup.example.com:8000").await,
+            403
+        );
+    }
+
+    #[tokio::test]
+    async fn test_allowed_hosts_empty_turns_check_off() {
+        assert_eq!(initialize_status("", "other.example.com:8000").await, 200);
+    }
+
+    #[tokio::test]
+    async fn test_allowed_hosts_accepts_configured_host() {
+        let hosts = "localhost, backup.example.com";
+        assert_eq!(
+            initialize_status(hosts, "backup.example.com:8000").await,
+            200
+        );
+        assert_eq!(
+            initialize_status(hosts, "other.example.com:8000").await,
+            403
+        );
+    }
 }
