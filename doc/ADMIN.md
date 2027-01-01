@@ -1,6 +1,6 @@
 # pgmoneta-mcp-admin user guide
 
-The **pgmoneta-mcp-admin** command line interface manages your users for [**pgmoneta-mcp**](https://github.com/pgmoneta/pgmoneta-mcp).
+The **pgmoneta-mcp-admin** command line interface manages your users and client tokens for [**pgmoneta-mcp**](https://github.com/pgmoneta/pgmoneta-mcp).
 
 ```
 pgmoneta-mcp-admin
@@ -10,7 +10,7 @@ Usage:
   pgmoneta-mcp-admin [OPTIONS] [COMMAND]
 
 Options:
-  -f, --file <FILE>          The user configuration file
+  -f, --file <FILE>          The user or token configuration file
   -U, --user <USER>          The user name
   -P, --password <PASSWORD>  The password for the user
   -g, --generate             Generate a password
@@ -21,6 +21,7 @@ Options:
 
 Commands:
   user        Manage a specific user
+  token       Manage client tokens
 ```
 
 Before you add or edit users, copy the pgmoneta master key into the MCP home
@@ -104,4 +105,55 @@ Example
 
 ```sh
 pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-users.conf user ls
+```
+
+## token add
+
+Create a token for a client. The client acts as the user given with `-U`.
+
+The token is shown once, and only its SHA-256 hash is stored. The token commands
+do not need the master key. `pgmoneta-mcp-server` does not check tokens yet.
+
+Command
+
+```sh
+pgmoneta-mcp-admin token add <NAME>
+```
+
+Example
+
+```sh
+pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-tokens.conf -U admin token add laptop
+```
+
+## token del
+
+Remove a token. To replace a token, remove it and add it again.
+
+Command
+
+```sh
+pgmoneta-mcp-admin token del <NAME>
+```
+
+Example
+
+```sh
+pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-tokens.conf token del laptop
+```
+
+## token ls
+
+List all tokens with their users. The hashes are not shown.
+
+Command
+
+```sh
+pgmoneta-mcp-admin token ls
+```
+
+Example
+
+```sh
+pgmoneta-mcp-admin -f /etc/pgmoneta-mcp/pgmoneta-mcp-tokens.conf token ls
 ```

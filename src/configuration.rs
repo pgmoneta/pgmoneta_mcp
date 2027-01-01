@@ -18,7 +18,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use config::{Config, FileFormat};
 use once_cell::sync::OnceCell;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 /// Global, thread-safe instance of the application configuration.
@@ -31,6 +31,15 @@ pub static CONFIG: OnceCell<Configuration> = OnceCell::new();
 ///
 /// Maps a section name to a dictionary of properties (e.g., username to encrypted password).
 pub type UserConf = HashMap<String, HashMap<String, String>>;
+
+pub type TokenConf = BTreeMap<String, TokenConfiguration>;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenConfiguration {
+    pub user: String,
+    pub token: String,
+}
 
 pub const USER_SECTION: &str = "pgmoneta-mcp-users";
 pub const USER_SECTION_HYPHEN: &str = USER_SECTION;
@@ -283,6 +292,19 @@ pub fn load_user_configuration(user_path: &str) -> anyhow::Result<UserConf> {
     })?;
     validate_user_configuration(&user_conf)?;
     Ok(user_conf)
+}
+
+pub fn load_token_configuration(token_path: &str) -> anyhow::Result<TokenConf> {
+    let conf = Config::builder()
+        .add_source(config::File::with_name(token_path).format(FileFormat::Ini))
+        .build()?;
+    conf.try_deserialize::<TokenConf>().map_err(|e| {
+        anyhow!(
+            "Error parsing token configuration at path {}: {:?}",
+            token_path,
+            e
+        )
+    })
 }
 
 /// Loads only the inspector configuration from the specified file path.

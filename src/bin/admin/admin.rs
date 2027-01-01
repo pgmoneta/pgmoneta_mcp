@@ -14,7 +14,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 use anyhow::{Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
-use pgmoneta_mcp::configuration::{self, UserConf};
+use pgmoneta_mcp::configuration::{self, TokenConf, TokenConfiguration, UserConf};
 use pgmoneta_mcp::security::SecurityUtil;
 use rpassword::prompt_password;
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,7 @@ enum OutputFormat {
     version
 )]
 struct Args {
-    /// The user configuration file
+    /// The user or token configuration file
     #[arg(short = 'f', long)]
     file: Option<String>,
 
@@ -76,6 +76,11 @@ enum Commands {
         #[command(subcommand)]
         action: UserAction,
     },
+    /// Manage client tokens
+    Token {
+        #[command(subcommand)]
+        action: TokenAction,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -90,7 +95,29 @@ enum UserAction {
     Ls,
 }
 
+#[derive(Subcommand, Debug)]
+enum TokenAction {
+    /// Create a token for a client and show it once
+    Add {
+        /// The token name
+        name: String,
+    },
+    /// Remove an existing token
+    Del {
+        /// The token name
+        name: String,
+    },
+    /// List all available tokens
+    Ls,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
+struct TokenEntry {
+    name: String,
+    user: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct AdminResponse {
     command: String,
     outcome: String,
@@ -98,6 +125,10 @@ struct AdminResponse {
     users: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     generated_password: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tokens: Option<Vec<TokenEntry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generated_token: Option<String>,
 }
 fn main() -> Result<()> {
     let args = Args::parse();
@@ -148,6 +179,26 @@ fn main() -> Result<()> {
 
             User::print_response(&response, args.format)?;
         }
+        Commands::Token { action } => {
+            let file = args
+                .file
+                .as_ref()
+                .ok_or_else(|| anyhow!("Missing required argument: -f, --file <FILE>"))?;
+
+            let response = match action {
+                TokenAction::Add { name } => {
+                    let user = args
+                        .user
+                        .as_ref()
+                        .ok_or_else(|| anyhow!("Missing required argument: -U, --user <USER>"))?;
+                    Token::add_token(file, &name, user)?
+                }
+                TokenAction::Del { name } => Token::remove_token(file, &name)?,
+                TokenAction::Ls => Token::list_tokens(file)?,
+            };
+
+            User::print_response(&response, args.format)?;
+        }
     }
 
     Ok(())
@@ -192,7 +243,7 @@ impl User {
             command: "user add".to_string(),
             outcome: "success".to_string(),
             users: Some(vec![user.to_string()]),
-            generated_password: None,
+            ..Default::default()
         })
     }
 
@@ -222,7 +273,7 @@ impl User {
             command: "user del".to_string(),
             outcome: "success".to_string(),
             users: Some(vec![user.to_string()]),
-            generated_password: None,
+            ..Default::default()
         })
     }
 
@@ -264,7 +315,7 @@ impl User {
             command: "user edit".to_string(),
             outcome: "success".to_string(),
             users: Some(vec![user.to_string()]),
-            generated_password: None,
+            ..Default::default()
         })
     }
 
@@ -276,7 +327,7 @@ impl User {
                 command: "user ls".to_string(),
                 outcome: "success".to_string(),
                 users: Some(vec![]),
-                generated_password: None,
+                ..Default::default()
             });
         }
 
@@ -290,7 +341,7 @@ impl User {
             command: "user ls".to_string(),
             outcome: "success".to_string(),
             users: Some(users),
-            generated_password: None,
+            ..Default::default()
         })
     }
 
@@ -435,9 +486,118 @@ impl User {
                 if let Some(pwd) = &response.generated_password {
                     println!("Generated password: {}", pwd);
                 }
+                if let Some(tokens) = &response.tokens
+                    && !tokens.is_empty()
+                {
+                    println!("Tokens:");
+                    for token in tokens {
+                        println!("  - {} (user: {})", token.name, token.user);
+                    }
+                }
+                if let Some(token) = &response.generated_token {
+                    println!("Generated token: {}", token);
+                    println!("Store the token now, it cannot be shown again");
+                }
             }
         }
         Ok(())
+    }
+}
+
+struct Token;
+impl Token {
+    pub fn add_token(file: &str, name: &str, user: &str) -> Result<AdminResponse> {
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(anyhow!(
+                "Invalid token name '{}'. Use only letters, digits, '-' and '_'",
+                name
+            ));
+        }
+        if user.is_empty()
+            || user.trim() != user
+            || user.contains(|c: char| c.is_control() || matches!(c, '\\' | '"' | '\''))
+        {
+            return Err(anyhow!("Invalid user name '{}'", user));
+        }
+
+        let mut conf = if Path::new(file).exists() {
+            configuration::load_token_configuration(file)?
+        } else {
+            TokenConf::new()
+        };
+        if conf.contains_key(name) {
+            return Err(anyhow!("Token '{}' already exists", name));
+        }
+
+        let sutil = SecurityUtil::new();
+        let token = sutil.generate_token()?;
+        conf.insert(
+            name.to_string(),
+            TokenConfiguration {
+                user: user.to_string(),
+                token: sutil.hash_token(&token)?,
+            },
+        );
+        User::write_user_configuration(file, &serde_ini::to_string(&conf)?)?;
+
+        Ok(AdminResponse {
+            command: "token add".to_string(),
+            outcome: "success".to_string(),
+            tokens: Some(vec![TokenEntry {
+                name: name.to_string(),
+                user: user.to_string(),
+            }]),
+            generated_token: Some(token),
+            ..Default::default()
+        })
+    }
+
+    pub fn remove_token(file: &str, name: &str) -> Result<AdminResponse> {
+        if !Path::new(file).exists() {
+            return Err(anyhow!("Token file '{}' does not exist", file));
+        }
+
+        let mut conf = configuration::load_token_configuration(file)?;
+        let removed = conf
+            .remove(name)
+            .ok_or_else(|| anyhow!("Token '{}' not found", name))?;
+        User::write_user_configuration(file, &serde_ini::to_string(&conf)?)?;
+
+        Ok(AdminResponse {
+            command: "token del".to_string(),
+            outcome: "success".to_string(),
+            tokens: Some(vec![TokenEntry {
+                name: name.to_string(),
+                user: removed.user,
+            }]),
+            ..Default::default()
+        })
+    }
+
+    pub fn list_tokens(file: &str) -> Result<AdminResponse> {
+        let conf = if Path::new(file).exists() {
+            configuration::load_token_configuration(file)?
+        } else {
+            TokenConf::new()
+        };
+
+        Ok(AdminResponse {
+            command: "token ls".to_string(),
+            outcome: "success".to_string(),
+            tokens: Some(
+                conf.into_iter()
+                    .map(|(name, token)| TokenEntry {
+                        name,
+                        user: token.user,
+                    })
+                    .collect(),
+            ),
+            ..Default::default()
+        })
     }
 }
 
@@ -709,5 +869,103 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+    }
+
+    #[test]
+    fn test_add_list_remove_token() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let temp_file = temp_dir.path().join("tokens.conf");
+        let file = temp_file.to_str().unwrap();
+
+        let token = Token::add_token(file, "works-on-my-machine", "dave")
+            .unwrap()
+            .generated_token
+            .unwrap();
+        Token::add_token(file, "Laptop", "dave@example.com").unwrap();
+
+        let content = fs::read_to_string(&temp_file).unwrap();
+        assert!(!content.contains(&token));
+        let conf = configuration::load_token_configuration(file).unwrap();
+        assert_eq!(conf["works-on-my-machine"].user, "dave");
+        assert_eq!(
+            conf["works-on-my-machine"].token,
+            SecurityUtil::new().hash_token(&token).unwrap()
+        );
+
+        let response = Token::list_tokens(file).unwrap();
+        let json = serde_json::to_string(&response).unwrap();
+        assert!(!json.contains(&conf["works-on-my-machine"].token));
+        let tokens: Vec<_> = response
+            .tokens
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.name, t.user))
+            .collect();
+        assert_eq!(
+            tokens,
+            [
+                ("Laptop".to_string(), "dave@example.com".to_string()),
+                ("works-on-my-machine".to_string(), "dave".to_string()),
+            ]
+        );
+
+        Token::remove_token(file, "works-on-my-machine").unwrap();
+        assert!(Token::remove_token(file, "works-on-my-machine").is_err());
+        Token::remove_token(file, "Laptop").unwrap();
+        assert!(Token::list_tokens(file).unwrap().tokens.unwrap().is_empty());
+        Token::add_token(file, "Laptop", "dave").unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&temp_file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+    }
+
+    #[test]
+    fn test_add_token_rejects_duplicate_and_keeps_the_first() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let temp_file = temp_dir.path().join("tokens.conf");
+        let file = temp_file.to_str().unwrap();
+
+        Token::add_token(file, "laptop", "dave").unwrap();
+        let before = fs::read_to_string(&temp_file).unwrap();
+        assert!(Token::add_token(file, "laptop", "erin").is_err());
+        assert_eq!(fs::read_to_string(&temp_file).unwrap(), before);
+    }
+
+    #[test]
+    fn test_add_token_rejects_invalid_names() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let temp_file = temp_dir.path().join("tokens.conf");
+        let file = temp_file.to_str().unwrap();
+
+        for name in ["", "a b", "a.b", "a]", "a\nb"] {
+            assert!(Token::add_token(file, name, "dave").is_err(), "{name:?}");
+        }
+        for user in ["", " dave", "a\nb", "a\\b", "\"dave\""] {
+            assert!(Token::add_token(file, "laptop", user).is_err(), "{user:?}");
+        }
+        assert!(!temp_file.exists());
+    }
+
+    #[test]
+    fn test_token_commands_do_not_change_other_files() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let temp_file = temp_dir.path().join("other.conf");
+        let file = temp_file.to_str().unwrap();
+
+        for content in [
+            "[pgmoneta-mcp-users]\nadmin = encrypted-password\n",
+            "[laptop]\nuser = dave\ntoken = hash\nrole = read-only\n",
+        ] {
+            fs::write(&temp_file, content).unwrap();
+            assert!(Token::add_token(file, "phone", "dave").is_err());
+            assert!(Token::remove_token(file, "laptop").is_err());
+            assert_eq!(fs::read_to_string(&temp_file).unwrap(), content);
+        }
     }
 }

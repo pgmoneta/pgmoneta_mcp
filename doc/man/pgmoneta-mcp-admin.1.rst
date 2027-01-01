@@ -22,7 +22,7 @@ OPTIONS
 =======
 
 -f, --file FILE
-  The user configuration file
+  The user or token configuration file
 
 -U, --user USER
   The user name
@@ -50,6 +50,15 @@ user edit
 
 user ls
   List all available users
+
+token add NAME
+  Create a token for a client and show it once
+
+token del NAME
+  Remove an existing token
+
+token ls
+  List all available tokens
 
 REPORTING BUGS
 ==============
