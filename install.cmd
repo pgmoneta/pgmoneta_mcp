@@ -1,5 +1,5 @@
 @echo off
-:: Copyright (C) 2026 The pgmoneta community
+:: Copyright (C) 2027 The pgmoneta community
 ::
 :: This program is free software: you can redistribute it and/or modify
 :: it under the terms of the GNU General Public License as published by
