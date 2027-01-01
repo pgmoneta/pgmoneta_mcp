@@ -1473,7 +1473,7 @@ fn parse_mode_input(
 ) -> Result<ClientCommand> {
     match mode {
         ClientMode::User => {
-            if is_explicit_tool_call(input, available_tools) {
+            if is_user_mode_tool_call(input, available_tools) {
                 parse_tool_call(input)
             } else if llm_enabled {
                 Ok(ClientCommand::NaturalLanguage(input.to_string()))
@@ -1500,6 +1500,14 @@ fn parse_mode_input(
 fn is_explicit_tool_call(input: &str, available_tools: &HashSet<String>) -> bool {
     let (name, _) = split_tool_call(input);
     available_tools.contains(name)
+}
+
+/// In user mode only `<tool>` or `<tool> {...}` is a tool call, so a request
+/// such as `backup primary` still goes to the LLM.
+fn is_user_mode_tool_call(input: &str, available_tools: &HashSet<String>) -> bool {
+    let (_, raw_args) = split_tool_call(input);
+    is_explicit_tool_call(input, available_tools)
+        && raw_args.is_none_or(|raw| raw.is_empty() || raw.starts_with('{'))
 }
 
 fn parse_tool_call(input: &str) -> Result<ClientCommand> {
@@ -2637,6 +2645,37 @@ mod tests {
                 args: HashMap::from([("server".to_string(), json!("primary"))]),
             }
         );
+    }
+
+    #[test]
+    fn test_parse_input_sends_tool_name_with_text_to_llm_in_user_mode() {
+        let tools = HashSet::from(["backup".to_string(), "clear".to_string()]);
+        let models = sample_models();
+
+        for input in ["backup primary", "clear the prometheus statistics"] {
+            assert_eq!(
+                parse_input(input, &tools, &models, true, ClientMode::User).unwrap(),
+                ClientCommand::NaturalLanguage(input.to_string())
+            );
+        }
+
+        assert_eq!(
+            parse_input("backup", &tools, &models, true, ClientMode::User).unwrap(),
+            ClientCommand::ToolCall {
+                name: "backup".to_string(),
+                args: HashMap::new(),
+            }
+        );
+
+        let err = parse_input(
+            "backup primary",
+            &tools,
+            &models,
+            true,
+            ClientMode::Developer,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("JSON object"));
     }
 
     #[test]
