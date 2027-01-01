@@ -196,12 +196,50 @@ impl PageTool {
         schema: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<Option<HashMap<String, serde_json::Value>>> {
         let mut args = HashMap::new();
-        let props = schema
+        let properties = schema
             .get("properties")
-            .and_then(|v| v.as_object())
-            .ok_or_else(|| anyhow!("Tool schema missing properties"))?;
+            .map(|value| {
+                value
+                    .as_object()
+                    .ok_or_else(|| anyhow!("Tool schema properties must be an object"))
+            })
+            .transpose()?;
+        let required = match schema.get("required") {
+            Some(value) => value
+                .as_array()
+                .ok_or_else(|| anyhow!("Tool schema required must be an array of strings"))?
+                .as_slice(),
+            None => &[],
+        };
+        let min_properties = match schema.get("minProperties") {
+            Some(value) => value.as_u64().ok_or_else(|| {
+                anyhow!("Tool schema minProperties must be a nonnegative integer")
+            })?,
+            None => 0,
+        };
 
-        for (prop_name, prop_schema) in props {
+        let required = required
+            .iter()
+            .map(|field| {
+                field
+                    .as_str()
+                    .ok_or_else(|| anyhow!("Tool schema required must be an array of strings"))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for &name in &required {
+            if !properties.is_some_and(|props| props.contains_key(name)) {
+                bail!(
+                    "Tool schema has required argument '{name}', but defines no property to prompt for it"
+                );
+            }
+        }
+        if (properties.map_or(0, |props| props.len()) as u64) < min_properties {
+            bail!(
+                "Tool schema requires at least {min_properties} arguments, but defines too few properties to prompt for"
+            );
+        }
+
+        for (prop_name, prop_schema) in properties.into_iter().flatten() {
             let (_, _, prompt) = Self::extract_property_info(prop_name, prop_schema);
 
             let v = prompt_or_cancel!(Text::new(&prompt).prompt(), "Input failed");
@@ -220,6 +258,15 @@ impl PageTool {
                 args.insert(prop_name.clone(), parsed);
             }
         }
+        for name in required {
+            if !args.contains_key(name) {
+                bail!("Missing required argument '{name}'");
+            }
+        }
+        if (args.len() as u64) < min_properties {
+            bail!("Tool schema requires at least {min_properties} arguments");
+        }
+
         Ok(Some(args))
     }
 }
@@ -261,19 +308,45 @@ mod tests {
     }
 
     #[test]
-    fn test_build_calltool_args_scenarios() {
-        // Test missing properties
-        let schema_missing: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
-        let result_missing = PageTool::build_calltool_args(&schema_missing);
-        assert!(result_missing.is_err());
-        assert!(format!("{:?}", result_missing.unwrap_err()).contains("missing properties"));
-
-        // Test empty properties
-        let mut schema_empty = serde_json::Map::new();
-        schema_empty.insert("properties".to_string(), json!({}));
-        let result_empty = PageTool::build_calltool_args(&schema_empty);
-        assert!(result_empty.is_ok());
-        let args = result_empty.unwrap().unwrap();
+    fn test_build_calltool_args_with_missing_properties() {
+        let schema = json!({"type": "object", "additionalProperties": false});
+        let args = PageTool::build_calltool_args(schema.as_object().unwrap())
+            .unwrap()
+            .unwrap();
         assert!(args.is_empty());
+    }
+
+    #[test]
+    fn test_build_calltool_args_with_empty_properties() {
+        let schema = json!({"type": "object", "properties": {}});
+        let args = PageTool::build_calltool_args(schema.as_object().unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(args.is_empty());
+    }
+
+    #[test]
+    fn test_build_calltool_args_rejects_required_fields_without_prompts() {
+        for schema in [
+            json!({"type": "object", "required": ["name"]}),
+            json!({"type": "object", "properties": {}, "required": ["name"]}),
+            json!({"type": "object", "properties": {"other": {}}, "required": ["name"]}),
+        ] {
+            let error = PageTool::build_calltool_args(schema.as_object().unwrap()).unwrap_err();
+            assert!(error.to_string().contains("required argument 'name'"));
+        }
+    }
+
+    #[test]
+    fn test_build_calltool_args_rejects_unreachable_min_properties() {
+        let schema = json!({"type": "object", "minProperties": 1});
+        let error = PageTool::build_calltool_args(schema.as_object().unwrap()).unwrap_err();
+        assert!(error.to_string().contains("requires at least 1 arguments"));
+    }
+
+    #[test]
+    fn test_build_calltool_args_rejects_non_object_properties() {
+        let schema = json!({"type": "object", "properties": []});
+        assert!(PageTool::build_calltool_args(schema.as_object().unwrap()).is_err());
     }
 }
